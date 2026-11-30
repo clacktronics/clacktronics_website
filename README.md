@@ -486,9 +486,9 @@ OpenSCAD, Markdown windows, and desktop actions.
   remembered, a cached model starts without the gate, and Chat → Change Model
   terminates the worker to free the GPU memory. Bonsai 2 27B is not offered:
   it is 5.9 GB and runs only on purpose-built WebGPU kernels, not this runtime.
-  A meter above the text box shows how much of the model's context window the
+  A meter in the message box shows how much of the model's context window the
   conversation fills and how many tokens are left, counting up live while a
-  reply streams; clicking it, or Chat → Show Context, lists the system prompt
+  reply streams; clicking it, or View → Show Context, lists the system prompt
   and every message with its token count, plus the chat template's own role
   markers. The worker does the counting with the model's tokenizer and chat
   template, and reads the window from `max_position_embeddings` in the model's
@@ -500,7 +500,7 @@ OpenSCAD, Markdown windows, and desktop actions.
   view from then on. A single message too long for the window is refused and
   handed back to the text box, with any files it carried.
 
-  Files can be attached with the button beside the text box, Chat → Attach
+  Files can be attached with the button in the message box, Chat → Attach
   Files…, drag and drop, or paste. Nothing is uploaded: the File API hands the
   page the bytes and their text goes into the prompt, each file fenced and
   named ahead of the question. Each chip shows the file's token count, and is
@@ -510,6 +510,44 @@ OpenSCAD, Markdown windows, and desktop actions.
   are turned into text page by page with the vendored MuPDF.js, imported only
   when the first PDF is attached since its WebAssembly is 10 MB. A PDF with
   no text layer — scanned pages — is refused rather than sent empty.
+
+  The page is laid out like the familiar hosted chat apps: past chats in a
+  column on the left, the conversation in a centred column, and a rounded
+  message box at the foot holding the attach button, the context meter and a
+  round send button that turns into a stop button while a reply is written.
+  A fresh chat shows four suggestion cards instead of an empty log. Below
+  640px wide the chat list becomes a drawer over the conversation; in a wide
+  window it can be hidden (View → Hide Chat List), which is remembered. The
+  header names the chat and the loaded model, and clicking the model is
+  Change Model.
+
+  Chats are saved in this browser's localStorage under
+  `clackos-chat-history` and nowhere else, grouped Today / Yesterday /
+  Previous 7 days / Previous 30 days / by month, searchable by title and
+  text, each tagged with the model that last answered in it. An entry is
+  created by a chat's first message, so a New Chat nobody typed into leaves
+  nothing behind. Each message keeps what the model was sent (attached files
+  inlined) as well as what the page shows, so a reopened chat carries on
+  where it left off — with whichever model is loaded, rather than reloading
+  the one it started with. When the browser's quota runs out, the file text
+  in the oldest chats is given up first (the question stays, with a note in
+  place of each file), then the oldest chats. Switching chats mid-reply keeps
+  what had streamed so far in the chat it was asked in. With no model loaded,
+  or no WebGPU, saved chats can still be read. Chat → Rename, Export as
+  Markdown and Delete act on the open chat; Help → Clear All Saved Chats
+  removes them all.
+
+  Replies are rendered from markdown by a small renderer of the page's own
+  rather than `assets/js/markdown.js`: model output is untrusted, so it is
+  escaped first and only text formatting is put back — headings, lists,
+  quotes, inline code, links (opened only on a click) and fenced code, which
+  goes through `assets/js/highlight.js` and gets a Copy button. Raw HTML, images
+  and the site's `@[…]` embeds stay as text, so a reply can never make the
+  page fetch anything. Each reply has Copy and, on the last one, Regenerate,
+  with its token count and speed. Help holds About, Privacy, and Credits &
+  Licences — the model in use, Transformers.js, ONNX Runtime, MuPDF.js and
+  the other models offered, with their licences — which used to be a strip
+  along the bottom of the window.
 - `applications/audiogen/index.html` — local text-to-audio workspace; prompts
   and WAV output stay in the browser. Five models share one interface: **Meta
   MusicGen Small** (music, 656 MB), **Google Magenta RealTime 2** (music,

@@ -43,7 +43,7 @@
       { "type": "app", "page": "audiogen/index.html", "label": "audioGen", "title": "audioGen", "icon": "music", "width": 960, "height": 720, "minWidth": 770, "minHeight": 560, "multi": true },
       { "type": "app", "page": "pdf-reader/index.html", "label": "PDF Reader", "title": "PDF Reader", "icon": "file-text", "width": 1100, "height": 760, "minWidth": 470, "minHeight": 340, "multi": true },
       { "type": "app", "page": "markdown.html", "label": "Markdown Editor", "title": "Markdown Editor", "icon": "pencil", "minHeight": 350, "multi": true },
-      { "type": "app", "page": "chat.html", "label": "ClackChat", "title": "ClackChat", "icon": "message-text", "width": 440, "height": 600, "minHeight": 190 },
+      { "type": "app", "page": "chat.html", "label": "ClackChat", "title": "ClackChat", "icon": "message-text", "width": 900, "height": 640, "minWidth": 360, "minHeight": 320 },
       { "type": "app", "page": "modem.html", "label": "ClackMo", "title": "ClackMo", "icon": "volume", "width": 1060, "height": 790, "minWidth": 750, "minHeight": 620, "multi": true },
       { "type": "app", "page": "modem-rx.html", "label": "ClackDem", "title": "ClackDem", "icon": "mic", "width": 1060, "height": 790, "minWidth": 750, "minHeight": 620, "multi": true, "allow": "microphone" }
     ] },

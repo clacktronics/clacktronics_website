@@ -20,11 +20,80 @@
 <link rel="stylesheet" href="../../assets/css/app.css">
 <style>
 .app { height: 100%; }
-.app-main { padding: 0; gap: 0; min-height: 0; }
-.app-main [hidden] { display: none !important; }
+.app [hidden] { display: none !important; }
+.app-main { padding: 0; gap: 0; min-height: 0; flex-direction: row; position: relative; }
+
+/* ---- chat list (left panel) ----
+ * Past conversations live in this browser's localStorage and nowhere else.
+ * In a wide window the list is a column beside the chat; below NARROW_PX it
+ * becomes a drawer over the chat, since a 230px column would leave a phone
+ * or a small window with no room to read the replies. */
+.cc-side {
+  flex: 0 0 230px; width: 230px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0;
+  background: var(--paper-deep); border-right: 1px solid var(--paper-line);
+}
+.cc-side-top { display: flex; gap: 6px; padding: 10px; }
+.cc-new { flex: 1; display: inline-flex; align-items: center; gap: 8px; padding: 7px 10px; }
+.cc-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px;
+  border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); cursor: pointer; padding: 0;
+}
+.cc-icon-btn:hover:not(:disabled) { border-color: var(--ink); background: var(--paper); }
+.cc-icon-btn:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; }
+.cc-icon-btn:disabled { color: var(--disabled-text); cursor: default; }
+.cc-icon-btn .pixel-icon, .cc-new .pixel-icon { width: 16px; height: 16px; }
+.cc-search { margin: 0 10px 6px; }
+.cc-search input {
+  width: 100%; font: inherit; font-size: 11.5px; padding: 6px 9px; color: var(--control-text);
+  background: var(--paper); border: 1px solid var(--paper-line); border-radius: 6px;
+}
+.cc-search input:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; }
+.cc-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
+.cc-group { font-size: 9.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sage); padding: 12px 8px 4px; }
+.cc-none { font-size: 11px; color: var(--sage); padding: 12px 8px; line-height: 1.6; }
+.cc-item {
+  display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; min-height: 32px; border-radius: 6px;
+  font-size: 11.5px; color: var(--ink); cursor: pointer;
+}
+.cc-item:hover { background: var(--paper); }
+.cc-item:focus-visible { outline: 2px solid var(--leaf); outline-offset: -2px; }
+.cc-item.active { background: var(--ink); color: var(--menu-text); }
+.cc-item-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-item-model { font-size: 9.5px; color: var(--sage); white-space: nowrap; }
+.cc-item.active .cc-item-model { color: var(--menu-dim); }
+.cc-item .cc-del { visibility: hidden; width: 24px; height: 24px; color: inherit; }
+.cc-item .cc-del .pixel-icon { width: 13px; height: 13px; }
+.cc-item:hover .cc-del, .cc-item.active .cc-del, .cc-item:focus-within .cc-del { visibility: visible; }
+.cc-item .cc-del:hover { border-color: currentColor; background: none; }
+.cc-side-foot {
+  border-top: 1px solid var(--paper-line); padding: 9px 12px; font-size: 10px; line-height: 1.55; color: var(--sage);
+  display: flex; gap: 8px; align-items: flex-start;
+}
+.cc-side-foot .pixel-icon { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--leaf-deep); }
+.cc-scrim { display: none; }
+.app.side-hidden .cc-side { display: none; }
+.app.narrow .cc-side { position: absolute; top: 0; bottom: 0; left: 0; z-index: 8; width: min(260px, 85%); box-shadow: 6px 0 0 var(--overlay); }
+.app.narrow:not(.side-hidden) .cc-scrim { display: block; position: absolute; inset: 0; background: var(--overlay); z-index: 7; }
+
+/* ---- main column ---- */
+.cc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
+.cc-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; min-height: 43px; border-bottom: 1px solid var(--paper-line); }
+.cc-title { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+.cc-model-pill {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 55%; font: inherit; font-size: 11px; color: var(--ink);
+  border: 1px solid var(--ink); border-radius: 999px; padding: 3px 10px 3px 8px; background: var(--paper-deep); cursor: pointer;
+}
+.cc-model-pill:hover:not(:disabled) { background: var(--ink); color: var(--menu-text); }
+.cc-model-pill:disabled { cursor: default; border-color: var(--paper-line); color: var(--sage); }
+.cc-model-pill:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; }
+.cc-model-pill .pixel-icon { width: 13px; height: 13px; flex: none; }
+.cc-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--disabled-text); flex: none; }
+.cc-model-pill.ready .cc-dot { background: var(--leaf); }
 
 /* ---- gate / loading screens ---- */
-.chat-gate { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; overflow-y: auto; }
+.chat-gate { flex: 1; min-height: 0; overflow-y: auto; }
+.chat-gate-col { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; padding: 22px 22px; }
 .chat-gate p { font-size: 12px; line-height: 1.7; }
 .chat-gate .app-panel p + p { margin-top: 8px; }
 .chat-gate .btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; }
@@ -37,48 +106,79 @@
 .chat-pick select { width: 100%; }
 .chat-pick-info { font-size: 11.5px; line-height: 1.65; }
 
-/* ---- chat log ---- */
-.chat-log {
-  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
-  gap: 10px; padding: 14px 14px 10px;
+/* ---- conversation ---- */
+.cc-log { flex: 1; min-height: 0; overflow-y: auto; }
+.cc-col { max-width: 680px; margin: 0 auto; padding: 20px 22px 12px; display: flex; flex-direction: column; gap: 18px; }
+.cc-msg { font-size: 12.5px; line-height: 1.7; }
+.cc-msg.user {
+  align-self: flex-end; max-width: 80%; background: var(--paper-deep); border: 1px solid var(--paper-line);
+  border-radius: 14px 14px 4px 14px; padding: 8px 13px;
 }
-.chat-msg { max-width: 88%; border: 1px solid var(--ink); border-radius: 8px; padding: 8px 11px; font-size: 12px; line-height: 1.65; }
-.chat-msg .chat-who { display: block; font-size: 9.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--leaf-deep); margin-bottom: 3px; }
-.chat-msg .chat-body { white-space: pre-wrap; word-break: break-word; user-select: text; }
-.chat-msg.user { align-self: flex-end; background: var(--paper-deep); }
-.chat-msg.assistant { align-self: flex-start; background: var(--paper); }
-.chat-msg.assistant.busy .chat-body::after { content: "▌"; color: var(--leaf-deep); animation: chat-blink 1s steps(1) infinite; }
-@keyframes chat-blink { 50% { opacity: 0; } }
-.chat-think { margin-bottom: 6px; }
-.chat-think summary { cursor: pointer; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sage); }
-.chat-think .chat-think-body { white-space: pre-wrap; word-break: break-word; font-size: 10.5px; font-style: italic; color: var(--sage); margin-top: 4px; user-select: text; }
+.cc-msg.user .cc-body { white-space: pre-wrap; word-break: break-word; }
+.cc-msg.assistant { display: flex; gap: 11px; }
+.cc-msg.out { opacity: 0.45; }
+.cc-msg.user.out { border-style: dashed; }
+.cc-avatar {
+  flex: none; width: 26px; height: 26px; border-radius: 6px; background: var(--ink); color: var(--menu-text);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.cc-avatar .pixel-icon { width: 15px; height: 15px; }
+.cc-bodywrap { flex: 1; min-width: 0; }
+.cc-body { user-select: text; word-break: break-word; }
+.cc-msg.assistant.busy .cc-body:empty::after,
+.cc-msg.assistant.busy .cc-body > :last-child::after { content: "▌"; color: var(--leaf-deep); animation: cc-blink 1s steps(1) infinite; }
+.cc-msg.assistant.busy .cc-body > .cc-code:last-child::after { content: none; }
+@keyframes cc-blink { 50% { opacity: 0; } }
 
-/* ---- composer ---- */
-.chat-compose { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--paper-line); background: var(--paper-deep); align-items: flex-end; }
-.chat-compose textarea {
-  flex: 1; resize: none; font: inherit; font-size: 12.5px; color: var(--control-text);
-  background: var(--paper); border: 1px solid var(--ink); border-radius: 6px; padding: 7px 10px;
-  max-height: 110px; line-height: 1.5;
+/* replies are rendered from markdown; see renderMarkdown() */
+.cc-body > * + * { margin-top: 8px; }
+.cc-body h3, .cc-body h4 { font-size: 13px; font-weight: 600; color: var(--heading); margin-top: 12px; }
+.cc-body ul, .cc-body ol { padding-left: 20px; }
+.cc-body li + li { margin-top: 3px; }
+.cc-body blockquote { border-left: 3px solid var(--paper-line); padding-left: 10px; color: var(--ink-soft); }
+.cc-body hr { border: 0; border-top: 1px solid var(--paper-line); }
+.cc-body a { color: var(--leaf-deep); text-decoration: underline; }
+.cc-body code { font-size: 11.5px; background: var(--paper-deep); border: 1px solid var(--paper-line); border-radius: 3px; padding: 0 3px; }
+.cc-code { position: relative; }
+.cc-body pre.code {
+  background: var(--code-bg); color: var(--code-fg); border-radius: 6px; padding: 10px 12px;
+  font-size: 11px; line-height: 1.6; overflow-x: auto; white-space: pre; margin: 0;
 }
-.chat-compose textarea:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; }
-.chat-compose .btn { padding: 7px 12px; display: inline-flex; align-items: center; gap: 6px; }
-.chat-compose .pixel-icon { width: 15px; height: 15px; }
-.chat-msg.out { opacity: 0.45; border-style: dashed; }
+.cc-code-copy {
+  position: absolute; top: 5px; right: 5px; font: inherit; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--menu-text); background: var(--ink); border: 1px solid var(--menu-dim); border-radius: 4px; padding: 2px 7px;
+  cursor: pointer; opacity: 0; transition: opacity 0.15s;
+}
+.cc-code:hover .cc-code-copy, .cc-code-copy:focus-visible { opacity: 1; }
 
-/* ---- context meter and panel ---- */
-.chat-ctx {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 14px;
-  border: 0; border-top: 1px solid var(--paper-line); background: var(--paper-deep);
-  font: inherit; font-size: 10.5px; color: var(--sage); cursor: pointer; text-align: left;
+.cc-think { margin-bottom: 6px; }
+.cc-think summary { cursor: pointer; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sage); }
+.cc-think-body { white-space: pre-wrap; word-break: break-word; font-size: 10.5px; font-style: italic; color: var(--sage); margin-top: 4px; user-select: text; }
+.cc-actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; min-height: 26px; }
+.cc-actions .cc-icon-btn { width: 26px; height: 26px; color: var(--sage); }
+.cc-actions .cc-icon-btn:hover { color: var(--ink); }
+.cc-actions .cc-icon-btn .pixel-icon { width: 14px; height: 14px; }
+.cc-meta { font-size: 10px; color: var(--sage); margin-left: 6px; }
+
+/* ---- empty state ---- */
+.cc-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; }
+.cc-empty-mark { width: 44px; height: 44px; border-radius: 10px; background: var(--ink); color: var(--menu-text); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.cc-empty-mark .pixel-icon { width: 24px; height: 24px; }
+.cc-empty h2 { font-size: 19px; font-weight: 600; color: var(--heading); }
+.cc-empty p { font-size: 11.5px; color: var(--sage); max-width: 380px; line-height: 1.6; }
+.cc-sugg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 520px; width: 100%; margin-top: 6px; }
+.app.narrow .cc-sugg { grid-template-columns: 1fr; }
+.cc-sugg button {
+  text-align: left; font: inherit; font-size: 11.5px; line-height: 1.45; color: var(--ink); cursor: pointer;
+  background: var(--paper); border: 1px solid var(--paper-line); border-radius: 8px; padding: 9px 11px;
 }
-.chat-ctx:hover .chat-ctx-text, .chat-ctx[aria-expanded="true"] .chat-ctx-text { color: var(--leaf-deep); }
-.chat-ctx:focus-visible { outline: 2px solid var(--leaf); outline-offset: -2px; }
-.chat-ctx-bar { flex: 0 0 72px; height: 7px; border: 1px solid var(--ink); border-radius: 4px; background: var(--paper); overflow: hidden; }
-.chat-ctx-bar > div { height: 100%; width: 0%; background: var(--leaf-deep); transition: width 0.2s; }
-.chat-ctx.warn .chat-ctx-bar > div { background: var(--warning); }
-.chat-ctx.full .chat-ctx-bar > div { background: var(--danger); }
-.chat-ctx-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-context { margin: 0 14px 10px; max-height: 45%; overflow-y: auto; font-size: 11px; line-height: 1.55; flex-shrink: 0; }
+.cc-sugg button:hover { border-color: var(--ink); background: var(--paper-deep); }
+.cc-sugg button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; }
+.cc-sugg b { display: block; font-weight: 600; }
+.cc-sugg span { color: var(--sage); }
+
+/* ---- context panel ---- */
+.chat-context { margin: 0 auto 8px; width: calc(100% - 44px); max-width: 680px; max-height: 40%; overflow-y: auto; font-size: 11px; line-height: 1.55; flex-shrink: 0; }
 .chat-context table { width: 100%; border-collapse: collapse; }
 .chat-context td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--paper-line); }
 .chat-context tr:first-child td { border-top: 0; }
@@ -89,8 +189,44 @@
 .chat-context tr.note td { color: var(--sage); font-style: italic; }
 .chat-context tr.total td { font-weight: 600; color: var(--ink); }
 .chat-context .chat-small { margin-top: 6px; }
+
+/* ---- composer ---- */
+.cc-composer-wrap { padding: 4px 22px 0; }
+.cc-composer {
+  max-width: 680px; margin: 0 auto; border: 1px solid var(--ink); border-radius: 14px; background: var(--paper);
+  box-shadow: 0 2px 0 var(--paper-line); padding: 8px 8px 6px 12px;
+}
+.cc-composer:focus-within { box-shadow: 0 0 0 2px var(--leaf); }
+.cc-composer textarea {
+  display: block; width: 100%; resize: none; border: 0; background: none; font: inherit; font-size: 12.5px; line-height: 1.5;
+  color: var(--control-text); padding: 3px 0; min-height: 38px; max-height: 160px; outline: none;
+}
+.cc-composer-row { display: flex; align-items: center; gap: 6px; }
+.cc-composer-row .grow { flex: 1; }
+.cc-send {
+  width: 32px; height: 32px; flex: none; border-radius: 50%; border: 1px solid var(--ink); background: var(--ink); color: var(--menu-text);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+}
+.cc-send:hover:not(:disabled) { background: var(--leaf-deep); border-color: var(--leaf-deep); }
+.cc-send:disabled { background: var(--paper-line); border-color: var(--paper-line); cursor: default; }
+.cc-send:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.cc-send .pixel-icon { width: 16px; height: 16px; }
+.cc-send:not(.stop) .pixel-icon { transform: rotate(-90deg); }
+.cc-ctx {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0; font: inherit; font-size: 10px; color: var(--sage);
+  cursor: pointer; border: 0; background: none; padding: 4px; border-radius: 4px;
+}
+.cc-ctx:hover .cc-ctx-text, .cc-ctx[aria-expanded="true"] .cc-ctx-text { color: var(--leaf-deep); }
+.cc-ctx:focus-visible { outline: 2px solid var(--leaf); }
+.cc-ctx-bar { flex: 0 0 56px; height: 6px; border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; background: var(--paper); }
+.cc-ctx-bar > div { height: 100%; width: 0%; background: var(--leaf-deep); transition: width 0.2s; }
+.cc-ctx.warn .cc-ctx-bar > div { background: var(--warning); }
+.cc-ctx.full .cc-ctx-bar > div { background: var(--danger); }
+.cc-ctx-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app.narrow .cc-ctx-bar { display: none; }
+
 /* ---- attachments ---- */
-.chat-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; background: var(--paper-deep); }
+.chat-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .chat-file {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
   border: 1px solid var(--ink); border-radius: 5px; background: var(--paper);
@@ -103,184 +239,237 @@
 .chat-file.warn .chat-file-n { color: var(--danger); }
 .chat-file button { border: 0; background: none; padding: 0 2px; cursor: pointer; color: var(--sage); font: inherit; font-size: 13px; line-height: 1; }
 .chat-file button:hover { color: var(--ink); }
-.chat-msg .chat-files { padding: 0; margin-bottom: 5px; background: none; }
-.chat-msg .chat-file { background: var(--paper); }
-.chat-compose .chat-attach { padding: 7px 8px; }
 .app.dropping .app-main::after {
   content: "Drop to attach — read here, never uploaded"; position: absolute; inset: 6px;
   display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px;
   border: 2px dashed var(--leaf-deep); border-radius: 8px; background: var(--paper);
-  opacity: 0.94; font-size: 12px; color: var(--leaf-deep); pointer-events: none; z-index: 5;
+  opacity: 0.94; font-size: 12px; color: var(--leaf-deep); pointer-events: none; z-index: 12;
 }
-.app-main { position: relative; }
-.chat-status { padding: 4px 14px 8px; background: var(--paper-deep); min-height: 22px; }
-.chat-about { margin: 10px 14px; }
-.chat-credit {
-  padding: 6px 14px; font-size: 10.5px; color: var(--sage); line-height: 1.6;
-  border-top: 1px solid var(--paper-line); background: var(--paper-deep);
-}
-.chat-credit a { color: var(--leaf-deep); text-decoration: underline; }
-.chat-credit a:hover { color: var(--leaf); }
+/* the status line doubles as the disclaimer: say('') puts the disclaimer back */
+.chat-status { text-align: center; font-size: 10px; color: var(--sage); padding: 5px 22px 8px; min-height: 26px; line-height: 1.6; }
+
+/* ---- dialogs: About, Credits & Licences, Privacy ---- */
+.cc-dialog-back { position: absolute; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+.cc-dialog { width: min(460px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--ink); border-radius: 10px; box-shadow: 6px 6px 0 var(--overlay); }
+.cc-dialog-head { display: flex; align-items: center; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--paper-line); }
+.cc-dialog-head b { flex: 1; font-size: 13px; }
+.cc-dialog-body { padding: 12px 16px 16px; font-size: 11.5px; line-height: 1.65; overflow-y: auto; }
+.cc-dialog-body p + p { margin-top: 8px; }
+.cc-dialog-body h3 { font-size: 9.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--leaf-deep); margin: 14px 0 4px; }
+.cc-dialog-body h3:first-child { margin-top: 0; }
+.cc-dialog-body a { color: var(--leaf-deep); text-decoration: underline; }
+.cc-dialog-body dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
+.cc-dialog-body dt { color: var(--sage); }
+.cc-dialog-body ul { padding-left: 18px; }
 </style>
 <script src="../../assets/js/app-menu.js" defer></script>
 <script src="../../assets/js/app-bar.js" defer></script>
 <script src="../../assets/js/app-home.js" defer></script>
 <script src="../../assets/js/analytics.js" defer></script>
+<script src="../../assets/js/highlight.js" defer></script>
 </head>
 <body>
 <div class="app">
   <div class="rm-bar">
     <div class="rm"><button>Chat</button><div class="rm-dd">
-      <button data-cmd="new"><span class="pixel-icon" data-icon="file" aria-hidden="true"></span>New Conversation</button>
+      <button data-cmd="new"><span class="pixel-icon" data-icon="plus-box" aria-hidden="true"></span>New Chat</button>
       <button data-cmd="model" data-need="ready"><span class="pixel-icon" data-icon="repeat" aria-hidden="true"></span>Change Model…</button>
       <button data-cmd="attach" data-need="idle"><span class="pixel-icon" data-icon="upload" aria-hidden="true"></span>Attach Files…</button>
-      <button data-cmd="context" data-need="ready"><span class="pixel-icon" data-icon="bulletlist" aria-hidden="true"></span>Show Context</button>
+      <div class="sep"></div>
+      <button data-cmd="rename" data-need="chat"><span class="pixel-icon" data-icon="pencil" aria-hidden="true"></span>Rename Chat…</button>
+      <button data-cmd="export" data-need="chat"><span class="pixel-icon" data-icon="save" aria-hidden="true"></span>Export as Markdown</button>
+      <button data-cmd="delete" data-need="chat"><span class="pixel-icon" data-icon="trash" aria-hidden="true"></span>Delete Chat…</button>
+      <div class="sep"></div>
       <button data-cmd="stop" data-need="busy"><span class="pixel-icon" data-icon="square" aria-hidden="true"></span>Stop Generating</button>
+    </div></div>
+    <div class="rm"><button>View</button><div class="rm-dd">
+      <button data-cmd="side"><span class="pixel-icon" data-icon="arrow-bar-left" aria-hidden="true"></span><span class="cc-side-label">Hide Chat List</span></button>
+      <button data-cmd="context" data-need="ready"><span class="pixel-icon" data-icon="bulletlist" aria-hidden="true"></span>Show Context</button>
     </div></div>
     <div class="rm"><button>Help</button><div class="rm-dd">
       <button data-cmd="about"><span class="pixel-icon" data-icon="info-box" aria-hidden="true"></span>About ClackChat</button>
+      <button data-cmd="credits"><span class="pixel-icon" data-icon="article" aria-hidden="true"></span>Credits &amp; Licences…</button>
+      <button data-cmd="privacy"><span class="pixel-icon" data-icon="eye-off" aria-hidden="true"></span>Privacy — Stays on This Machine</button>
+      <div class="sep"></div>
+      <button data-cmd="clear" data-need="saved"><span class="pixel-icon" data-icon="trash" aria-hidden="true"></span>Clear All Saved Chats…</button>
     </div></div>
   </div>
   <div class="app-main">
-
-    <div class="chat-gate" data-view="gate" hidden>
-      <span class="app-lbl">Local AI chat</span>
-      <div class="app-panel">
-        <p>ClackChat runs a small language model entirely inside your browser
-        using WebGPU. Nothing you type is sent to a server: once the model is
-        downloaded, the conversation stays on your machine.</p>
-        <p>The first start downloads the model's weights from the Hugging Face
-        Hub. Your browser caches them, so later starts are quick.</p>
-        <p>You can attach text files, code and PDFs for it to read. They are
-        opened by your browser and go no further than the model on your GPU.</p>
+    <div class="cc-scrim"></div>
+    <aside class="cc-side" aria-label="Past chats">
+      <div class="cc-side-top">
+        <button class="btn cc-new" type="button"><span class="pixel-icon" data-icon="plus-box" aria-hidden="true"></span>New chat</button>
+        <button class="cc-icon-btn cc-hideside" type="button" title="Hide chat list" aria-label="Hide chat list"><span class="pixel-icon" data-icon="arrow-bar-left" aria-hidden="true"></span></button>
       </div>
-      <div class="chat-pick">
-        <label class="app-lbl" for="chat-model">Model</label>
-        <select id="chat-model"></select>
-        <p class="chat-pick-info"></p>
+      <div class="cc-search"><input type="search" placeholder="Search chats…" aria-label="Search chats"></div>
+      <div class="cc-list" role="list"></div>
+      <div class="cc-side-foot"><span class="pixel-icon" data-icon="eye-off" aria-hidden="true"></span><span>Chats are saved in this browser only. Nothing is uploaded.</span></div>
+    </aside>
+
+    <section class="cc-main">
+      <div class="cc-head">
+        <button class="cc-icon-btn cc-showside" type="button" title="Show chat list" aria-label="Show chat list"><span class="pixel-icon" data-icon="arrow-bar-right" aria-hidden="true"></span></button>
+        <span class="cc-title">New chat</span>
+        <button class="cc-model-pill" type="button" title="Change model" disabled><span class="cc-dot"></span><span class="cc-model-name">No model loaded</span><span class="pixel-icon" data-icon="repeat" aria-hidden="true"></span></button>
       </div>
-      <button class="btn primary" data-cmd="download"><span class="pixel-icon" data-icon="download" aria-hidden="true"></span>Download model &amp; start</button>
-      <p class="chat-small">Expect a small, occasionally confused assistant — it is a
-      tiny model running on your GPU, not a datacentre.</p>
-    </div>
 
-    <div class="chat-gate" data-view="no-webgpu" hidden>
-      <span class="app-lbl">Not supported here</span>
-      <div class="app-panel">
-        <p>ClackChat needs <b>WebGPU</b>, which this browser or device doesn't
-        offer. Recent Chrome, Edge, Firefox or Safari on a desktop machine
-        should work.</p>
+      <div class="chat-gate" data-view="gate" hidden><div class="chat-gate-col">
+        <span class="app-lbl">Local AI chat</span>
+        <div class="app-panel">
+          <p>ClackChat runs a small language model entirely inside your browser
+          using WebGPU. Nothing you type is sent to a server: once the model is
+          downloaded, the conversation stays on your machine.</p>
+          <p>The first start downloads the model's weights from the Hugging Face
+          Hub. Your browser caches them, so later starts are quick.</p>
+          <p>You can attach text files, code and PDFs for it to read. They are
+          opened by your browser and go no further than the model on your GPU.</p>
+        </div>
+        <div class="chat-pick">
+          <label class="app-lbl" for="chat-model">Model</label>
+          <select id="chat-model"></select>
+          <p class="chat-pick-info"></p>
+        </div>
+        <button class="btn primary" data-cmd="download"><span class="pixel-icon" data-icon="download" aria-hidden="true"></span>Download model &amp; start</button>
+        <p class="chat-small">Expect a small, occasionally confused assistant — it is a
+        tiny model running on your GPU, not a datacentre.</p>
+      </div></div>
+
+      <div class="chat-gate" data-view="no-webgpu" hidden><div class="chat-gate-col">
+        <span class="app-lbl">Not supported here</span>
+        <div class="app-panel">
+          <p>ClackChat needs <b>WebGPU</b>, which this browser or device doesn't
+          offer. Recent Chrome, Edge, Firefox or Safari on a desktop machine
+          should work.</p>
+        </div>
+        <p class="chat-small">Chats saved earlier are still listed on the left.</p>
+      </div></div>
+
+      <div class="chat-gate" data-view="loading" hidden><div class="chat-gate-col">
+        <span class="app-lbl">Loading model</span>
+        <div class="chat-progress" role="progressbar" aria-label="Model download progress"><div></div></div>
+        <p class="chat-small chat-loading-detail">Starting…</p>
+      </div></div>
+
+      <div class="cc-log" data-view="chat" hidden><div class="cc-col"></div></div>
+
+      <div class="cc-empty" data-view="empty" hidden>
+        <span class="cc-empty-mark"><span class="pixel-icon" data-icon="message-text" aria-hidden="true"></span></span>
+        <h2>What shall we talk about?</h2>
+        <p class="cc-empty-note"></p>
+        <div class="cc-sugg">
+          <button type="button" data-prompt="Explain how a 555 timer works in astable mode. Keep it short."><b>Explain a circuit</b><span>How does a 555 astable work?</span></button>
+          <button type="button" data-attach><b>Read a document</b><span>Attach a PDF or text file and ask about it</span></button>
+          <button type="button" data-prompt="Write a short QBasic program that draws a field of twinkling stars."><b>Write some code</b><span>A QBasic program that draws stars</span></button>
+          <button type="button" data-prompt="Write a haiku about solder fumes."><b>Just for fun</b><span>A haiku about solder fumes</span></button>
+        </div>
+      </div>
+
+      <div class="app-panel chat-context" hidden></div>
+
+      <div class="cc-composer-wrap" hidden>
+        <div class="cc-composer">
+          <div class="chat-files chat-pending" hidden></div>
+          <textarea rows="1" placeholder="Message ClackChat…" aria-label="Message"></textarea>
+          <div class="cc-composer-row">
+            <button class="cc-icon-btn chat-attach" type="button" title="Attach text, code or PDF files — read here, never uploaded" aria-label="Attach files"><span class="pixel-icon" data-icon="upload" aria-hidden="true"></span></button>
+            <input type="file" class="chat-file-input" multiple hidden>
+            <span class="grow"></span>
+            <button class="cc-ctx" type="button" aria-expanded="false" title="Show what the model can see">
+              <span class="cc-ctx-bar" aria-hidden="true"><div></div></span>
+              <span class="cc-ctx-text"></span>
+            </button>
+            <button class="cc-send" type="button" title="Send (Enter)" aria-label="Send"><span class="pixel-icon" data-icon="arrow-right" aria-hidden="true"></span></button>
+          </div>
+        </div>
+      </div>
+      <p class="chat-status" role="status"></p>
+    </section>
+
+    <div class="cc-dialog-back" hidden>
+      <div class="cc-dialog" role="dialog" aria-modal="true" aria-labelledby="cc-dialog-title">
+        <div class="cc-dialog-head"><b id="cc-dialog-title"></b><button class="cc-icon-btn cc-dialog-close" type="button" title="Close" aria-label="Close"><span class="pixel-icon" data-icon="close" aria-hidden="true"></span></button></div>
+        <div class="cc-dialog-body"></div>
       </div>
     </div>
-
-    <div class="chat-gate" data-view="loading" hidden>
-      <span class="app-lbl">Loading model</span>
-      <div class="chat-progress" role="progressbar" aria-label="Model download progress"><div></div></div>
-      <p class="chat-small chat-loading-detail">Starting…</p>
-    </div>
-
-    <div class="chat-log" data-view="chat" hidden></div>
-
-    <div class="app-panel chat-about" hidden>
-      <b>ClackChat</b> — local AI chat for ClackOS.<br>
-      Model: <span class="chat-about-model"></span>. Runs via Transformers.js
-      (Apache-2.0) on ONNX&nbsp;Runtime (MIT) with WebGPU. All inference happens
-      in your browser. Attached PDFs are read with MuPDF.js (AGPL-3.0), also
-      in your browser.
-    </div>
-
-    <div class="app-panel chat-context" hidden></div>
-
-    <button class="chat-ctx" type="button" aria-expanded="false" title="Show what the model can see" hidden>
-      <span class="chat-ctx-bar" aria-hidden="true"><div></div></span>
-      <span class="chat-ctx-text"></span>
-    </button>
-
-    <div class="chat-files chat-pending" hidden></div>
-    <div class="chat-compose" hidden>
-      <button class="btn chat-attach" type="button" title="Attach text, code or PDF files — read here, never uploaded" aria-label="Attach files"><span class="pixel-icon" data-icon="upload" aria-hidden="true"></span></button>
-      <input type="file" class="chat-file-input" multiple hidden>
-      <textarea rows="1" placeholder="Type a message…" aria-label="Message"></textarea>
-      <button class="btn primary chat-send" title="Send (Enter)"><span class="pixel-icon" data-icon="arrow-right" aria-hidden="true"></span>Send</button>
-    </div>
-    <p class="app-status chat-status"></p>
-    <p class="chat-credit">Model: <span class="chat-credit-model"></span>.<br>
-      Engine: <a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">Transformers.js</a>
-      by Hugging Face, <a href="../../vendor/transformers/LICENSE" target="_blank">Apache-2.0</a> ·
-      <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX&nbsp;Runtime</a>
-      by Microsoft, <a href="../../vendor/transformers/LICENSE-onnxruntime.txt" target="_blank">MIT</a> ·
-      PDF text: <a href="https://github.com/ArtifexSoftware/mupdf.js" target="_blank" rel="noopener">MuPDF.js</a>
-      by Artifex, <a href="../../vendor/mupdf/LICENSE-AGPL-3.0.txt" target="_blank">AGPL-3.0</a>
-    </p>
   </div>
 </div>
 
 <script>
 (() => {
 const appRoot = window.ClackOSMountRoot || document.currentScript?.getRootNode() || document;
+const $ = sel => appRoot.querySelector(sel);
 
 const views = appRoot.querySelectorAll('[data-view]');
-const log = appRoot.querySelector('.chat-log');
-const compose = appRoot.querySelector('.chat-compose');
-const input = compose.querySelector('textarea');
-const sendBtn = compose.querySelector('.chat-send');
-const status = appRoot.querySelector('.chat-status');
-const aboutPanel = appRoot.querySelector('.chat-about');
-const progressBar = appRoot.querySelector('.chat-progress > div');
-const loadingDetail = appRoot.querySelector('.chat-loading-detail');
-const picker = appRoot.querySelector('#chat-model');
-const pickInfo = appRoot.querySelector('.chat-pick-info');
-const creditModel = appRoot.querySelector('.chat-credit-model');
-const aboutModel = appRoot.querySelector('.chat-about-model');
-const ctxMeter = appRoot.querySelector('.chat-ctx');
-const ctxBar = ctxMeter.querySelector('.chat-ctx-bar > div');
-const ctxText = ctxMeter.querySelector('.chat-ctx-text');
-const ctxPanel = appRoot.querySelector('.chat-context');
-const pendingBox = appRoot.querySelector('.chat-pending');
-const fileInput = compose.querySelector('.chat-file-input');
-const attachBtn = compose.querySelector('.chat-attach');
-const appEl = appRoot.querySelector('.app');
+const appEl = $('.app');
+const logBox = $('.cc-log');
+const log = $('.cc-col');
+const composeWrap = $('.cc-composer-wrap');
+const input = composeWrap.querySelector('textarea');
+const sendBtn = $('.cc-send');
+const status = $('.chat-status');
+const progressBar = $('.chat-progress > div');
+const loadingDetail = $('.chat-loading-detail');
+const picker = $('#chat-model');
+const pickInfo = $('.chat-pick-info');
+const ctxMeter = $('.cc-ctx');
+const ctxBar = ctxMeter.querySelector('.cc-ctx-bar > div');
+const ctxText = ctxMeter.querySelector('.cc-ctx-text');
+const ctxPanel = $('.chat-context');
+const pendingBox = $('.chat-pending');
+const fileInput = $('.chat-file-input');
+const attachBtn = $('.chat-attach');
+const listBox = $('.cc-list');
+const searchBox = $('.cc-search input');
+const titleEl = $('.cc-title');
+const pill = $('.cc-model-pill');
+const pillName = $('.cc-model-name');
+const emptyNote = $('.cc-empty-note');
+const dialogBack = $('.cc-dialog-back');
+const dialogTitle = $('#cc-dialog-title');
+const dialogBody = $('.cc-dialog-body');
 
 const SYSTEM_PROMPT = 'You are ClackChat, a small helpful assistant running locally ' +
   'inside ClackOS on the Clacktronics website. Keep answers short and friendly.';
+const DISCLAIMER = 'A small model on your GPU — it can be confidently wrong.';
 
 /* Every model here runs on the vendored Transformers.js text-generation
  * pipeline, which is what decides the list: Bonsai 2 27B, Gemma 4 and the
  * like either need engines of their own or weigh several gigabytes. Sizes
  * are the ONNX weight files in MB — `f16` is the build for adapters with
  * shader-f16, `plain` the fallback for those without (null where the repo
- * publishes no such build, which rules the model out on that machine). */
+ * publishes no such build, which rules the model out on that machine).
+ * `tag` is the short label the chat list puts beside a conversation. */
 const MODELS = [
-  { key: 'bonsai-1.7b', group: 'Bonsai · 1-bit', name: 'Bonsai 1.7B', mem: 2,
+  { key: 'bonsai-1.7b', group: 'Bonsai · 1-bit', name: 'Bonsai 1.7B', tag: '1.7B', mem: 2,
     repo: 'onnx-community/Bonsai-1.7B-ONNX', f16: null, plain: ['q1', 291],
     blurb: 'The original and the lightest: every weight a single bit. Quick, small, and a little scatterbrained.',
     by: 'prism-ml', source: 'prism-ml/Bonsai-1.7B-unpacked', licence: 'Apache-2.0' },
-  { key: 'bonsai-4b', group: 'Bonsai · 1-bit', name: 'Bonsai 4B', mem: 2.5,
+  { key: 'bonsai-4b', group: 'Bonsai · 1-bit', name: 'Bonsai 4B', tag: '4B', mem: 2.5,
     repo: 'onnx-community/Bonsai-4B-ONNX', f16: ['q1f16', 584], plain: ['q1', 655],
     blurb: 'More than twice the parameters in a 1-bit squeeze — noticeably better answers for a modest download.',
     by: 'prism-ml', source: 'prism-ml/Bonsai-4B-unpacked', licence: 'Apache-2.0' },
-  { key: 'bonsai-8b', group: 'Bonsai · 1-bit', name: 'Bonsai 8B', mem: 3,
+  { key: 'bonsai-8b', group: 'Bonsai · 1-bit', name: 'Bonsai 8B', tag: '8B', mem: 3,
     repo: 'onnx-community/Bonsai-8B-ONNX', f16: ['q1f16', 1186], plain: ['q1', 1331],
     blurb: 'The largest 1-bit Bonsai. Wants a reasonably capable GPU.',
     by: 'prism-ml', source: 'prism-ml/Bonsai-8B-unpacked', licence: 'Apache-2.0' },
-  { key: 'ternary-bonsai-1.7b', group: 'Bonsai · ternary', name: 'Ternary Bonsai 1.7B', mem: 2,
+  { key: 'ternary-bonsai-1.7b', group: 'Bonsai · ternary', name: 'Ternary Bonsai 1.7B', tag: 'T1.7B', mem: 2,
     repo: 'onnx-community/Ternary-Bonsai-1.7B-ONNX', f16: ['q2f16', 470], plain: ['q2', 506],
     blurb: 'Weights of −1, 0 or +1 (1.58 bits): a little bigger than 1-bit Bonsai and holds on to more of the full model.',
     by: 'prism-ml', source: 'prism-ml/Ternary-Bonsai-1.7B-unpacked', licence: 'Apache-2.0' },
-  { key: 'ternary-bonsai-4b', group: 'Bonsai · ternary', name: 'Ternary Bonsai 4B', mem: 3,
+  { key: 'ternary-bonsai-4b', group: 'Bonsai · ternary', name: 'Ternary Bonsai 4B', tag: 'T4B', mem: 3,
     repo: 'onnx-community/Ternary-Bonsai-4B-ONNX', f16: ['q2f16', 1086], plain: ['q2', 1158],
     blurb: 'The ternary sweet spot — about a gigabyte for a model that keeps a conversation together.',
     by: 'prism-ml', source: 'prism-ml/Ternary-Bonsai-4B-unpacked', licence: 'Apache-2.0' },
-  { key: 'ternary-bonsai-8b', group: 'Bonsai · ternary', name: 'Ternary Bonsai 8B', mem: 4,
+  { key: 'ternary-bonsai-8b', group: 'Bonsai · ternary', name: 'Ternary Bonsai 8B', tag: 'T8B', mem: 4,
     repo: 'onnx-community/Ternary-Bonsai-8B-ONNX', f16: ['q2f16', 2209], plain: null,
     blurb: 'The most capable model ClackChat offers. A big download, and it needs a GPU with shader-f16.',
     by: 'prism-ml', source: 'prism-ml/Ternary-Bonsai-8B-unpacked', licence: 'Apache-2.0' },
-  { key: 'qwen3.5-0.8b', group: 'Other small models', name: 'Qwen 3.5 0.8B', mem: 2,
+  { key: 'qwen3.5-0.8b', group: 'Other small models', name: 'Qwen 3.5 0.8B', tag: 'Qwen', mem: 2,
     repo: 'onnx-community/Qwen3.5-0.8B-Text-ONNX', f16: ['q4f16', 469], plain: ['q4', 551],
     blurb: 'Alibaba\'s smallest Qwen 3.5, conventionally 4-bit quantised — a useful yardstick for what 1-bit Bonsai gives up.',
     by: 'Qwen', source: 'Qwen/Qwen3.5-0.8B', licence: 'Apache-2.0',
     gen: { temperature: 0.7, top_p: 0.8 } },
-  { key: 'lfm2.5-1.2b', group: 'Other small models', name: 'LFM 2.5 1.2B Instruct', mem: 2,
+  { key: 'lfm2.5-1.2b', group: 'Other small models', name: 'LFM 2.5 1.2B Instruct', tag: 'LFM', mem: 2,
     repo: 'LiquidAI/LFM2.5-1.2B-Instruct-ONNX', f16: ['q4f16', 760], plain: ['q4', 850],
     blurb: 'Liquid AI\'s hybrid convolution-and-attention model, built for on-device use and quick on modest GPUs.',
     by: 'Liquid AI', source: 'LiquidAI/LFM2.5-1.2B-Instruct', licence: 'LFM Open License v1.0',
@@ -291,10 +480,15 @@ const MODEL_KEY = 'clackos-chat-model';
 /* before the picker there was one model and one flag saying it was cached */
 const LEGACY_DOWNLOADED_KEY = 'clackos-chat-model-downloaded';
 const downloadedKey = key => 'clackos-chat-downloaded:' + key;
+const CHATS_KEY = 'clackos-chat-history';
+const SIDE_KEY = 'clackos-chat-side';
+/* below this the chat list stops being a column and becomes a drawer */
+const NARROW_PX = 640;
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 
 let worker = null;
@@ -302,19 +496,36 @@ let busy = false;
 let ready = false;
 let hasF16 = false;
 let model = MODELS[0];
-let history = [];             /* [{role, content, el, text?, files?}] excluding system prompt */
-let currentBody = null;       /* streaming assistant .chat-body element */
-let currentMsg = null;
+let modelChecked = false;     /* the WebGPU probe has answered, so `model` is settled */
+let gpuOk = true;
+
+/* ---- saved chats ----
+ * Each conversation is { id, title, model, created, updated, dropped,
+ * messages }, newest first, under one localStorage key. A message keeps what
+ * the model was sent (`content`, files inlined) as well as what the page
+ * shows (`text`, and `files` as names and token counts only), so a reopened
+ * chat carries on exactly where it left off. File text is the bulk of it:
+ * when the browser's quota is reached the file text in older chats is given
+ * up first, then the oldest chats themselves. */
+let chats = [];
+let current = null;           /* the open conversation, or null for a fresh page */
+let history = [];             /* current?.messages, with `el` for the on-screen element */
+
+let currentMsg = null;        /* the assistant reply being streamed: { el, body, wrap } */
 let currentThink = null;
 let streamText = '';
+let streamStart = 0;
+let firstTokenAt = 0;
+let thinkStart = 0;
+let thinkEnd = 0;
 
 /* What the model can see. The worker counts with the model's own tokenizer
  * and chat template, so these are real token figures rather than a
  * characters-over-four guess. `dropped` is how many of the oldest history
  * messages have been trimmed out to make room; once out they stay out, so
  * the model's view of the conversation never jumps backwards. `genId` tags
- * every request, so a late report from a reply that New Conversation
- * abandoned cannot overwrite the fresh page's figures. */
+ * every request, so a late report from a reply that New Chat or a switch to
+ * another chat abandoned cannot overwrite the fresh page's figures. */
 let ctx = { limit: 0, used: 0, parts: [] };
 let dropped = 0;
 let generating = 0;           /* tokens streamed so far in the current reply */
@@ -324,37 +535,65 @@ let genId = 0;
 let pending = [];
 let fileKey = 0;
 
-const say = t => { status.textContent = t; };
-const show = name => views.forEach(v => { v.hidden = v.dataset.view !== name; });
-const showCompose = on => {
-  compose.hidden = !on;
-  ctxMeter.hidden = !on;
-  pendingBox.hidden = !on || !pending.length;
-  if (!on) { ctxPanel.hidden = true; ctxMeter.setAttribute('aria-expanded', 'false'); }
+const say = t => { status.textContent = t || DISCLAIMER; };
+let view = '';
+const show = name => {
+  view = name;
+  views.forEach(v => { v.hidden = v.dataset.view !== name; });
+  /* without a model a saved chat can still be read, just not added to */
+  const chatting = ready && (name === 'chat' || name === 'empty');
+  composeWrap.hidden = !chatting;
+  if (!chatting) { ctxPanel.hidden = true; ctxMeter.setAttribute('aria-expanded', 'false'); }
+  pendingBox.hidden = !pending.length;
 };
+const showChat = () => show(history.length ? 'chat' : 'empty');
 const fmtN = n => n.toLocaleString('en-GB');
 
 if (store.get(LEGACY_DOWNLOADED_KEY)) store.set(downloadedKey(MODELS[0].key), '1');
 
 const build = m => (hasF16 && m.f16) || m.plain;
 const usable = m => !!build(m);
-const fmtSize = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1)}\u00a0GB` : `${mb}\u00a0MB`;
+const fmtSize = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`;
+const modelByKey = k => MODELS.find(m => m.key === k);
 
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function icon(name) {
+  const s = el('span', 'pixel-icon');
+  s.dataset.icon = name;
+  s.setAttribute('aria-hidden', 'true');
+  return s;
+}
 function link(href, text) {
-  const a = document.createElement('a');
+  const a = el('a', '', text);
   a.href = href; a.target = '_blank'; a.rel = 'noopener';
-  a.textContent = text;
   return a;
+}
+function iconBtn(name, title, onClick) {
+  const b = el('button', 'cc-icon-btn');
+  b.type = 'button';
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.append(icon(name));
+  b.addEventListener('click', e => { e.stopPropagation(); onClick(e); });
+  return b;
 }
 
 /* "Bonsai 4B by prism-ml, ONNX conversion by onnx-community · Apache-2.0" */
-function describeModel(el, m) {
+function describeModel(m) {
   const owner = m.repo.split('/')[0];
-  el.replaceChildren(
+  const same = owner === m.source.split('/')[0];
+  const p = el('p');
+  p.append(
     link('https://huggingface.co/' + m.source, m.name), ` by ${m.by}, `,
-    link('https://huggingface.co/' + m.repo, owner === m.source.split('/')[0] ? 'ONNX build' : 'ONNX conversion'),
-    owner === m.source.split('/')[0] ? '' : ` by ${owner}`, ' · ',
+    link('https://huggingface.co/' + m.repo, same ? 'ONNX build' : 'ONNX conversion'),
+    same ? '' : ` by ${owner}`, ' · ',
     m.licenceUrl ? link(m.licenceUrl, m.licence) : m.licence);
+  return p;
 }
 
 function fillPicker() {
@@ -380,94 +619,281 @@ function fillPicker() {
 
 function showPick() {
   const b = build(model);
-  describeModel(creditModel, model);
-  describeModel(aboutModel, model);
   pickInfo.replaceChildren(model.blurb, ' ',
-    b ? `Downloads ${fmtSize(b[1])} once; needs roughly ${model.mem}\u00a0GB of free memory.`
+    b ? `Downloads ${fmtSize(b[1])} once; needs roughly ${model.mem} GB of free memory.`
       : 'This GPU lacks shader-f16, which the only published build of this model needs.');
 }
 
+/* the pill in the header names the model and is the quick way to change it,
+ * or, with none loaded, back to the picker from a saved chat being reread */
+function showModelPill() {
+  pill.classList.toggle('ready', ready);
+  pill.disabled = busy || !modelChecked || !gpuOk || view === 'loading' || (!ready && view === 'gate');
+  pillName.textContent = ready ? model.name
+    : !gpuOk ? 'WebGPU unavailable'
+    : view === 'loading' ? `Loading ${model.name}…`
+    : modelChecked ? 'Choose a model' : 'No model loaded';
+  pill.title = ready ? 'Change model' : 'Choose a model';
+  emptyNote.textContent = `${model.name} is running on your GPU. Attach text, code or a PDF and it stays on this machine.`;
+}
+
 picker.addEventListener('change', () => {
-  model = MODELS.find(m => m.key === picker.value) || MODELS[0];
+  model = modelByKey(picker.value) || MODELS[0];
   store.set(MODEL_KEY, model.key);
   showPick();
 });
 
-function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 60; }
-function scrollDown(force) { if (force || nearBottom()) log.scrollTop = log.scrollHeight; }
+/* ---- reply rendering ----
+ * Replies are markdown, so they are rendered here by a deliberately small
+ * renderer rather than the site's own (assets/js/markdown.js). That one is
+ * for content the site's author wrote: it passes raw HTML through a
+ * sanitiser, loads images, and turns `@[youtube]` lines and links-only
+ * paragraphs into embeds and buttons. Model output is untrusted and must not
+ * be able to make the page fetch anything, so here everything is escaped
+ * first and only text formatting is put back: headings, lists, quotes, code
+ * and links that open only when clicked. Fenced code goes through the
+ * site's highlighter when it has loaded. An unterminated fence — a reply
+ * still streaming — renders as code up to the end. */
+const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function addMsg(role, text, files) {
-  const el = document.createElement('div');
-  el.className = 'chat-msg ' + role;
-  const who = document.createElement('span');
-  who.className = 'chat-who';
-  who.textContent = role === 'user' ? 'You' : 'ClackChat';
-  const body = document.createElement('div');
-  body.className = 'chat-body';
-  body.textContent = text;
-  el.append(who);
-  if (files?.length) {
-    const box = document.createElement('div');
-    box.className = 'chat-files';
-    for (const f of files) box.appendChild(fileChip(f));
-    el.append(box);
+function inlineMd(s) {
+  const codes = [];
+  let h = escHtml(s).replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\x00${codes.length - 1}\x00`; });
+  h = h.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
+    .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>');
+  return h.replace(/\x00(\d+)\x00/g, (_, i) => `<code>${codes[i]}</code>`);
+}
+
+function codeHtml(code, info) {
+  const hl = window.ClackHighlight;
+  let lang = '';
+  try { lang = hl ? hl.resolve(info, code) : ''; } catch {}
+  const inner = lang ? hl.highlight(code, lang) : escHtml(code);
+  return `<div class="cc-code"><button type="button" class="cc-code-copy">Copy</button><pre class="code"${lang ? ` data-lang="${escHtml(lang)}"` : ''}>${inner}</pre></div>`;
+}
+
+function blocksMd(text) {
+  const out = [];
+  const lines = text.split('\n');
+  let para = [];
+  const flush = () => { if (para.length) out.push(`<p>${para.map(inlineMd).join('<br>')}</p>`); para = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let m;
+    if (!line.trim()) { flush(); continue; }
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
+      flush();
+      out.push(`<${m[1].length <= 2 ? 'h3' : 'h4'}>${inlineMd(m[2])}</${m[1].length <= 2 ? 'h3' : 'h4'}>`);
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flush(); out.push('<hr>');
+    } else if (/^\s*>/.test(line)) {
+      flush();
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
+      i--;
+      out.push(`<blockquote>${q.map(inlineMd).join('<br>')}</blockquote>`);
+    } else if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) {
+      flush();
+      const ordered = /^\s*\d/.test(line);
+      const items = [];
+      while (i < lines.length && lines[i].trim()) {
+        const it = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+        if (it) items.push(it[1]);
+        else if (items.length) items[items.length - 1] += ' ' + lines[i].trim();
+        i++;
+      }
+      i--;
+      const start = ordered ? parseInt(line, 10) : 1;
+      out.push(`<${ordered ? 'ol' : 'ul'}${ordered && start !== 1 ? ` start="${start}"` : ''}>${items.map(t => `<li>${inlineMd(t)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+    } else para.push(line);
   }
-  el.append(body);
-  log.appendChild(el);
+  flush();
+  return out.join('');
+}
+
+function renderMarkdown(text) {
+  const out = [];
+  const fence = /^[ \t]*(`{3,}|~{3,})[ \t]*([\w+#.-]*)[^\n]*\n/gm;
+  let pos = 0, m;
+  while ((m = fence.exec(text))) {
+    out.push(blocksMd(text.slice(pos, m.index)));
+    const closeRe = new RegExp(`^[ \\t]*${m[1][0] === '`' ? '`' : '~'}{${m[1].length},}[ \\t]*$`, 'm');
+    const rest = text.slice(fence.lastIndex);
+    const close = closeRe.exec(rest);
+    const code = close ? rest.slice(0, close.index) : rest;
+    out.push(codeHtml(code.replace(/\n$/, ''), m[2]));
+    pos = close ? fence.lastIndex + close.index + close[0].length : text.length;
+    fence.lastIndex = pos;
+  }
+  out.push(blocksMd(text.slice(pos)));
+  return out.join('');
+}
+
+/* ---- conversation display ---- */
+function nearBottom() { return logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 60; }
+function scrollDown(force) { if (force || nearBottom()) logBox.scrollTop = logBox.scrollHeight; }
+
+function copyText(text, what) {
+  navigator.clipboard?.writeText(text).then(() => say(`${what} copied.`), () => say('Could not reach the clipboard.'));
+}
+
+function userMsg(m) {
+  const box = el('div', 'cc-msg user');
+  if (m.files?.length) {
+    const files = el('div', 'chat-files');
+    for (const f of m.files) files.append(fileChip(f));
+    box.append(files);
+  }
+  box.append(el('div', 'cc-body', m.text ?? m.content));
+  return box;
+}
+
+function assistantMsg(m) {
+  const box = el('div', 'cc-msg assistant');
+  const avatar = el('span', 'cc-avatar');
+  avatar.append(icon('cpu'));
+  const wrap = el('div', 'cc-bodywrap');
+  const body = el('div', 'cc-body');
+  wrap.append(body);
+  box.append(avatar, wrap);
+  const v = { el: box, body, wrap };
+  if (m) {
+    if (m.think) wrap.insertBefore(thinkBlock(m.think, m.thinkSecs, false), body);
+    body.innerHTML = renderMarkdown(m.content);
+    addActions(v, m);
+  }
+  return v;
+}
+
+function thinkBlock(text, secs, open) {
+  const d = el('details', 'cc-think');
+  d.open = open;
+  d.append(el('summary', '', secs != null ? `Thought process · ${secs} s` : 'thinking…'), el('div', 'cc-think-body', text));
+  return d;
+}
+
+/* Copy on every reply; Regenerate only on the last, since a new answer
+ * further up would leave the replies below it answering something else. */
+function addActions(view, m) {
+  view.wrap.querySelector('.cc-actions')?.remove();
+  const bar = el('div', 'cc-actions');
+  bar.append(iconBtn('copy', 'Copy reply', () => copyText(m.content, 'Reply')));
+  const regen = iconBtn('reload', 'Regenerate reply', () => regenerate());
+  regen.classList.add('cc-regen');
+  bar.append(regen);
+  if (m.meta) bar.append(el('span', 'cc-meta', m.meta));
+  view.wrap.append(bar);
+  updateRegen();
+}
+
+function updateRegen() {
+  const last = history.at(-1);
+  log.querySelectorAll('.cc-regen').forEach(b => {
+    b.hidden = !ready || !(last?.role === 'assistant' && last.el?.contains(b));
+    b.disabled = busy || !ready;
+  });
+}
+
+function renderConversation() {
+  log.replaceChildren();
+  history.forEach((m, i) => {
+    const node = m.role === 'user' ? userMsg(m) : assistantMsg(m).el;
+    if (i < dropped) node.classList.add('out');
+    m.el = node;
+    log.append(node);
+  });
+  updateRegen();
+  titleEl.textContent = current?.title || 'New chat';
+  if (ready) { showChat(); recount(); }
+  else if (view !== 'loading') {
+    if (history.length) show('chat');
+    else if (view === 'chat') show(gpuOk ? 'gate' : 'no-webgpu');
+    showModelPill();
+  }
   scrollDown(true);
-  return { el, body };
 }
 
 /* Qwen-style models may open with a <think>…</think> block; show it dimmed
  * and collapsible instead of mixing it into the answer */
+function splitThink(text) {
+  const t = text.replace(/^\s+/, '');
+  if (!t.startsWith('<think>')) return { think: '', answer: text, thinking: false };
+  const end = t.indexOf('</think>');
+  if (end === -1) return { think: t.slice(7), answer: '', thinking: true };
+  return { think: t.slice(7, end), answer: t.slice(end + 8).replace(/^\s+/, ''), thinking: false };
+}
+
+let renderQueued = false;
 function renderStream() {
-  let think = '', answer = '';
-  const t = streamText.replace(/^\s+/, '');
-  if (t.startsWith('<think>')) {
-    const end = t.indexOf('</think>');
-    if (end === -1) think = t.slice(7);
-    else { think = t.slice(7, end); answer = t.slice(end + 8).replace(/^\s+/, ''); }
-  } else answer = streamText;
-  if (think.trim() && !currentThink) {
-    currentThink = document.createElement('details');
-    currentThink.className = 'chat-think';
-    currentThink.open = true;
-    const sum = document.createElement('summary');
-    sum.textContent = 'thinking…';
-    const body = document.createElement('div');
-    body.className = 'chat-think-body';
-    currentThink.append(sum, body);
-    currentMsg.el.insertBefore(currentThink, currentBody);
-  }
-  if (currentThink) {
-    currentThink.querySelector('.chat-think-body').textContent = think.trim();
-    if (answer) {
-      currentThink.open = false;
-      currentThink.querySelector('summary').textContent = 'thought process';
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    if (!currentMsg) return;
+    const { think, answer, thinking } = splitThink(streamText);
+    if (think.trim() && !currentThink) {
+      thinkStart ||= performance.now();
+      currentThink = thinkBlock('', null, true);
+      currentMsg.wrap.insertBefore(currentThink, currentMsg.body);
     }
-  }
-  currentBody.textContent = answer;
-  scrollDown(false);
-  return answer;
+    if (currentThink) {
+      currentThink.querySelector('.cc-think-body').textContent = think.trim();
+      if (!thinking && !thinkEnd) {
+        thinkEnd = performance.now();
+        currentThink.open = false;
+        currentThink.querySelector('summary').textContent = `Thought process · ${Math.max(1, Math.round((thinkEnd - thinkStart) / 1000))} s`;
+      }
+    }
+    currentMsg.body.innerHTML = renderMarkdown(answer);
+    scrollDown(false);
+  });
 }
 
 function setBusy(on) {
   busy = on;
-  sendBtn.disabled = on;
-  input.disabled = on;
   attachBtn.disabled = on;
-  if (!on) input.focus();
+  sendBtn.classList.toggle('stop', on);
+  sendBtn.replaceChildren(icon(on ? 'square' : 'arrow-right'));
+  sendBtn.title = on ? 'Stop generating' : 'Send (Enter)';
+  sendBtn.setAttribute('aria-label', on ? 'Stop generating' : 'Send');
+  updateSend();
+  updateRegen();
+  showModelPill();
+  if (!on && !composeWrap.hidden) input.focus();
+}
+function updateSend() {
+  sendBtn.disabled = !busy && (!ready || (!input.value.trim() && !pending.some(f => f.text != null)));
 }
 
-function finishStream(finalAnswer) {
-  if (!currentMsg) return;   /* stream already discarded (new conversation) */
+/* `final` is the worker's authoritative text; without it (a stop, or a switch
+ * away mid-reply) the reply is whatever had streamed so far */
+function finishStream(final) {
+  if (!currentMsg) return;
+  const { think, answer } = splitThink(final ?? streamText);
+  const now = performance.now();
+  const secs = firstTokenAt ? (now - firstTokenAt) / 1000 : 0;
+  const msg = {
+    role: 'assistant', content: answer,
+    el: currentMsg.el,
+    meta: generating ? `${fmtN(generating)} tokens${secs > 0.5 ? ` · ${(generating / secs).toFixed(1)} tok/s` : ''}` : '',
+  };
+  if (think.trim()) {
+    msg.think = think.trim();
+    msg.thinkSecs = Math.max(1, Math.round(((thinkEnd || now) - (thinkStart || streamStart)) / 1000));
+  }
   currentMsg.el.classList.remove('busy');
-  if (currentThink) { currentThink.open = false; currentThink.querySelector('summary').textContent = 'thought process'; }
-  if (finalAnswer !== undefined && currentBody) currentBody.textContent = finalAnswer;
-  history.push({ role: 'assistant', content: currentBody ? currentBody.textContent : '', el: currentMsg.el });
-  currentMsg = null; currentBody = null; currentThink = null; streamText = '';
+  currentMsg.wrap.querySelector('.cc-think')?.remove();
+  if (msg.think) currentMsg.wrap.insertBefore(thinkBlock(msg.think, msg.thinkSecs, false), currentMsg.body);
+  currentMsg.body.innerHTML = renderMarkdown(msg.content);
+  history.push(msg);
+  addActions(currentMsg, msg);
+  currentMsg = null; currentThink = null; streamText = '';
+  saveCurrent(model.key);
   setBusy(false);
-  say('Ready.');
+  say('');
   recount();
 }
 
@@ -486,13 +912,11 @@ function renderMeter() {
   ctxBar.style.width = pct.toFixed(1) + '%';
   ctxMeter.classList.toggle('warn', pct >= 75 && pct < 95);
   ctxMeter.classList.toggle('full', pct >= 95);
-  let t = limit
-    ? `Context ${fmtN(used)} / ${fmtN(limit)} tokens · ${fmtN(Math.max(0, limit - used))} left`
-    : `Context ${fmtN(used)} tokens`;
-  if (dropped) t += ` · ${dropped} older message${dropped === 1 ? '' : 's'} out of view`;
+  let t = limit ? `${fmtN(used)} / ${fmtN(limit)} tokens` : `${fmtN(used)} tokens`;
+  if (dropped) t += ` · ${dropped} out of view`;
   ctxText.textContent = t;
   ctxMeter.title = limit
-    ? `${pct.toFixed(1)}% of ${model.name}'s context window in use. Click to see what it holds.`
+    ? `${pct.toFixed(1)}% of ${model.name}'s context window in use — ${fmtN(Math.max(0, limit - used))} tokens left. Click to see what it holds.`
     : 'This model does not say how long its context is. Click to see what it holds.';
 }
 
@@ -519,23 +943,22 @@ function renderPanel() {
   history.forEach((m, i) => {
     const out = i < dropped;
     const n = out ? '—' : ctx.parts[i - dropped + 1];
-    const label = m.files?.length ? `[${m.files.map(f => f.name).join(', ')}] ${m.text}` : m.content;
+    const label = m.files?.length ? `[${m.files.map(f => f.name).join(', ')}] ${m.text ?? ''}` : m.content;
     row(out ? 'out' : '', m.role === 'user' ? 'You' : 'Reply', clip(label.trim() || '(empty)'), n == null ? '…' : typeof n === 'number' ? fmtN(n) : n);
   });
   if (busy) row('note', 'Reply', 'being written…', fmtN(generating));
   const listed = ctx.parts.reduce((a, b) => a + b, 0);
   if (ctx.used > listed) row('note', 'Format', 'role markers and turn separators from the chat template', fmtN(ctx.used - listed));
   row('total', 'Total', ctx.limit ? `of ${fmtN(ctx.limit)} tokens` : '', fmtN(ctx.used + generating));
-  const note = document.createElement('p');
-  note.className = 'chat-small';
-  note.textContent = (ctx.limit
+  const note = el('p', 'chat-small', (ctx.limit
     ? `${fmtN(Math.max(0, ctx.limit - ctx.used - generating))} tokens left in ${model.name}'s window. `
     : '') +
-    'When the conversation gets too long to leave room for a reply, the oldest exchanges are dropped from what the model sees; they stay on screen, faded. A long context also takes more GPU memory and makes each reply slower to start.';
+    'When the conversation gets too long to leave room for a reply, the oldest exchanges are dropped from what the model sees; they stay on screen, faded. A long context also takes more GPU memory and makes each reply slower to start.');
   ctxPanel.replaceChildren(table, note);
 }
 
 function toggleContext(force) {
+  if (composeWrap.hidden) return;
   ctxPanel.hidden = force === undefined ? !ctxPanel.hidden : !force;
   ctxMeter.setAttribute('aria-expanded', String(!ctxPanel.hidden));
   renderPanel();
@@ -546,12 +969,291 @@ function applyContext(msg) {
   if (msg.dropped) {
     for (let i = dropped; i < dropped + msg.dropped && i < history.length; i++) history[i].el?.classList.add('out');
     dropped += msg.dropped;
+    if (current) { current.dropped = dropped; persist(); }
   }
   ctx = { limit: msg.limit, used: msg.used, parts: msg.parts };
   generating = 0;
   renderMeter();
   renderPanel();
   if (pending.length) renderPending();
+}
+
+/* ---- saving and listing chats ---- */
+function loadChats() {
+  try {
+    const parsed = JSON.parse(store.get(CHATS_KEY) || '[]');
+    chats = Array.isArray(parsed) ? parsed.filter(c => c && c.id && Array.isArray(c.messages)) : [];
+  } catch { chats = []; }
+}
+
+const plain = m => {
+  const o = { role: m.role, content: m.content };
+  if (m.text != null) o.text = m.text;
+  if (m.files?.length) o.files = m.files.map(f => ({ name: f.name, tokens: f.tokens }));
+  for (const k of ['think', 'thinkSecs', 'meta', 'filesGone']) if (m[k] != null) o[k] = m[k];
+  return o;
+};
+
+/* A message whose attachments have to go to make room keeps its question and
+ * a note in place of each file, so the model is told the file is no longer
+ * there rather than left answering a question about nothing. */
+function shedFiles(c) {
+  let shed = false;
+  for (const m of c.messages) {
+    if (m.role !== 'user' || !m.files?.length || m.filesGone) continue;
+    m.content = m.files.map(f => `File: ${f.name} (its text was not kept — attach it again to ask about it)`).join('\n') + '\n\n' + (m.text || '');
+    m.filesGone = true;
+    shed = true;
+  }
+  return shed;
+}
+
+function persist() {
+  for (;;) {
+    if (store.set(CHATS_KEY, JSON.stringify(chats.map(c => ({ ...c, messages: c.messages.map(plain) }))))) return true;
+    /* over quota: oldest chats' files first, then the oldest chats */
+    const victim = [...chats].reverse().find(c => c !== current && c.messages.some(m => m.files?.length && !m.filesGone));
+    if (victim) { shedFiles(victim); continue; }
+    if (chats.length > 1 && chats.at(-1) !== current) { chats.pop(); continue; }
+    if (current && shedFiles(current)) continue;
+    say('This browser has no room left to save the chat — it will be lost when the page closes.');
+    return false;
+  }
+}
+
+function titleFrom(m) {
+  const t = (m.text || m.files?.map(f => f.name).join(', ') || 'New chat').replace(/\s+/g, ' ').trim();
+  return t.length > 60 ? t.slice(0, 57).trimEnd() + '…' : t;
+}
+
+/* called whenever the open conversation changes; the first message is what
+ * creates its entry, so a New Chat nobody typed into leaves nothing behind */
+function saveCurrent(modelKey) {
+  if (!history.length) return;
+  if (!current) {
+    current = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title: titleFrom(history[0]), created: Date.now(), messages: history };
+    chats.unshift(current);
+  }
+  current.messages = history;
+  current.updated = Date.now();
+  current.dropped = dropped;
+  if (modelKey) current.model = modelKey;
+  chats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  persist();
+  titleEl.textContent = current.title;
+  renderList();
+}
+
+function dayGroup(t) {
+  const d = new Date(t), now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (t >= midnight) return 'Today';
+  if (t >= midnight - 864e5) return 'Yesterday';
+  if (t >= midnight - 7 * 864e5) return 'Previous 7 days';
+  if (t >= midnight - 30 * 864e5) return 'Previous 30 days';
+  return d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+}
+
+function renderList() {
+  const q = searchBox.value.trim().toLowerCase();
+  const shown = q ? chats.filter(c => c.title.toLowerCase().includes(q) ||
+    c.messages.some(m => (m.text ?? m.content).toLowerCase().includes(q))) : chats;
+  listBox.replaceChildren();
+  if (!shown.length) {
+    listBox.append(el('p', 'cc-none', q ? 'No chats match.' : 'Your chats will appear here. They are kept in this browser and nowhere else.'));
+    return;
+  }
+  let group = '';
+  for (const c of shown) {
+    const g = dayGroup(c.updated || c.created);
+    if (g !== group) { listBox.append(el('div', 'cc-group', g)); group = g; }
+    const item = el('div', 'cc-item' + (c === current ? ' active' : ''));
+    item.tabIndex = 0;
+    item.setAttribute('role', 'listitem');
+    item.title = c.title;
+    item.append(el('span', 'cc-item-title', c.title));
+    const m = modelByKey(c.model);
+    if (m) { const tag = el('span', 'cc-item-model', m.tag); tag.title = m.name; item.append(tag); }
+    const del = iconBtn('trash', 'Delete chat', () => deleteChat(c));
+    del.classList.add('cc-del');
+    item.append(del);
+    item.addEventListener('click', () => openChat(c));
+    item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openChat(c); } });
+    listBox.append(item);
+  }
+}
+
+/* A reply still being written belongs to the chat it was asked in, so moving
+ * away keeps what has streamed so far there, stops the model, and moves on. */
+function leaveCurrent() {
+  if (busy) {
+    worker?.postMessage({ type: 'interrupt' });
+    finishStream();
+  }
+  genId++;
+  generating = 0;
+  pending = []; renderPending();
+}
+
+/* An old chat carries on with whichever model is loaded: switching models
+ * means a fresh download or at least a reload into GPU memory, which is not
+ * worth paying just to reread a conversation. */
+function openChat(c) {
+  if (c === current) { closeDrawer(); return; }
+  leaveCurrent();
+  current = c;
+  history = c.messages.map(m => ({ ...m }));
+  dropped = Math.min(c.dropped || 0, history.length);
+  ctx = { ...ctx, used: 0, parts: [] };
+  renderConversation();
+  renderList();
+  renderMeter();
+  closeDrawer();
+  const m = modelByKey(c.model);
+  if (ready && m && m !== model) say(`Started with ${m.name}; carrying on with ${model.name}.`);
+  else if (!ready && gpuOk) say('Load a model to carry on with this chat — any of them can pick it up.');
+  else say('');
+}
+
+function newConversation() {
+  leaveCurrent();
+  current = null;
+  history = [];
+  dropped = 0;
+  renderConversation();
+  renderList();
+  closeDrawer();
+  say('');
+  if (ready) input.focus();
+}
+
+function deleteChat(c) {
+  if (!confirm(`Delete “${c.title}”? It cannot be brought back.`)) return;
+  chats = chats.filter(x => x !== c);
+  persist();
+  if (c === current) newConversation();
+  else renderList();
+}
+
+function clearChats() {
+  if (!chats.length || !confirm(`Delete all ${chats.length} saved chat${chats.length === 1 ? '' : 's'} from this browser? They cannot be brought back.`)) return;
+  chats = [];
+  store.del(CHATS_KEY);
+  newConversation();
+}
+
+function renameChat() {
+  if (!current) return;
+  const t = prompt('Rename chat', current.title);
+  if (t == null || !t.trim()) return;
+  current.title = t.trim().slice(0, 120);
+  persist();
+  titleEl.textContent = current.title;
+  renderList();
+}
+
+function exportChat() {
+  if (!current) return;
+  const parts = [`# ${current.title}`, ''];
+  const m = modelByKey(current.model);
+  parts.push(`*ClackChat${m ? ` · ${m.name}` : ''} · ${new Date(current.created).toLocaleString('en-GB')}*`, '');
+  for (const msg of history) {
+    if (msg.role === 'user') {
+      parts.push('## You', '');
+      if (msg.files?.length) parts.push(msg.files.map(f => `📎 ${f.name}`).join('  \n'), '');
+      parts.push(msg.text ?? msg.content, '');
+    } else parts.push('## ClackChat', '', msg.content, '');
+  }
+  const blob = new Blob([parts.join('\n')], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (current.title.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'chat') + '.md';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+searchBox.addEventListener('input', renderList);
+
+/* ---- the chat list's column / drawer ---- */
+let narrow = false;
+let sideOpen = store.get(SIDE_KEY) !== '0';
+function layoutSide() {
+  const hidden = narrow ? !drawerOpen : !sideOpen;
+  appEl.classList.toggle('narrow', narrow);
+  appEl.classList.toggle('side-hidden', hidden);
+  $('.cc-showside').hidden = !hidden;
+  $('.cc-side-label').textContent = hidden ? 'Show Chat List' : 'Hide Chat List';
+}
+let drawerOpen = false;
+function toggleSide(force) {
+  if (narrow) drawerOpen = force ?? !drawerOpen;
+  else { sideOpen = force ?? !sideOpen; store.set(SIDE_KEY, sideOpen ? '1' : '0'); }
+  layoutSide();
+}
+function closeDrawer() { if (narrow && drawerOpen) { drawerOpen = false; layoutSide(); } }
+new ResizeObserver(() => {
+  const n = appEl.clientWidth < NARROW_PX;
+  if (n !== narrow) { narrow = n; drawerOpen = false; layoutSide(); }
+}).observe(appEl);
+$('.cc-hideside').addEventListener('click', () => toggleSide(false));
+$('.cc-showside').addEventListener('click', () => toggleSide(true));
+$('.cc-scrim').addEventListener('click', () => toggleSide(false));
+$('.cc-new').addEventListener('click', newConversation);
+
+/* ---- dialogs ---- */
+let dialogReturn = null;
+function openDialog(title, nodes) {
+  dialogReturn = document.activeElement;
+  dialogTitle.textContent = title;
+  dialogBody.replaceChildren(...nodes);
+  dialogBack.hidden = false;
+  $('.cc-dialog-close').focus();
+}
+function closeDialog() {
+  if (dialogBack.hidden) return;
+  dialogBack.hidden = true;
+  dialogReturn?.focus?.();
+}
+$('.cc-dialog-close').addEventListener('click', closeDialog);
+dialogBack.addEventListener('click', e => { if (e.target === dialogBack) closeDialog(); });
+
+const para = (...parts) => { const p = el('p'); p.append(...parts); return p; };
+const h3 = t => el('h3', '', t);
+
+function showAbout() {
+  openDialog('About ClackChat', [
+    para(el('b', '', 'ClackChat'), ' — local AI chat for ClackOS.'),
+    para('A small language model runs inside your browser on your own GPU, via WebGPU. Once its weights are downloaded nothing you type leaves the machine.'),
+    para(ready ? `Running now: ${model.name}.` : 'No model is loaded yet.', ' The window shows how much of its context the conversation fills; click the meter to see exactly what the model can see.'),
+    para('Attach text, code or PDFs with the button in the message box, by dropping them on the window, or by pasting. Enter sends, Shift+Enter starts a new line.'),
+  ]);
+}
+
+function showCredits() {
+  const dl = el('dl');
+  const row = (term, ...dd) => { const d = el('dd'); d.append(...dd); dl.append(el('dt', '', term), d); };
+  row('Inference', link('https://github.com/huggingface/transformers.js', 'Transformers.js'), ' by Hugging Face · ', link('../../vendor/transformers/LICENSE', 'Apache-2.0'));
+  row('Runtime', link('https://github.com/microsoft/onnxruntime', 'ONNX Runtime'), ' by Microsoft · ', link('../../vendor/transformers/LICENSE-onnxruntime.txt', 'MIT'));
+  row('PDF text', link('https://github.com/ArtifexSoftware/mupdf.js', 'MuPDF.js'), ' by Artifex · ', link('../../vendor/mupdf/LICENSE-AGPL-3.0.txt', 'AGPL-3.0'));
+  const others = el('ul');
+  for (const m of MODELS) if (m !== model) { const li = el('li'); li.append(...describeModel(m).childNodes); others.append(li); }
+  openDialog('Credits & Licences', [
+    h3(ready ? 'Model in use' : 'Model selected'), describeModel(model),
+    h3('Engine'), dl,
+    h3('Other models offered'), others,
+  ]);
+}
+
+function showPrivacy() {
+  openDialog('Privacy', [
+    para('Everything ClackChat does happens in this browser tab.'),
+    para('The model\'s weights are downloaded once from the Hugging Face Hub and cached by your browser. After that, what you type and the replies you get go no further than your GPU.'),
+    para('Attached files are opened by your browser and turned into text here; they are never uploaded.'),
+    para('Past chats are saved in this browser\'s local storage so they are listed when you come back. Nobody else can see them, and they do not follow you to another browser or device. Delete one from the chat list, or all of them with Help → Clear All Saved Chats.'),
+  ]);
 }
 
 /* ---- attachments ----
@@ -599,33 +1301,22 @@ async function readFile(file) {
   if (file.size > MAX_TEXT_BYTES) throw new Error(`${file.name} is ${fmtBytes(file.size)} — far longer than any of these models can read.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.subarray(0, 8192).includes(0)) throw new Error(`${file.name} isn't a text file. ClackChat can read text, code and PDFs.`);
-  return new TextDecoder().decode(bytes).replace(/^\uFEFF/, '');
+  return new TextDecoder().decode(bytes).replace(/^﻿/, '');
 }
 
 function fileChip(f, onRemove) {
-  const chip = document.createElement('span');
-  chip.className = 'chat-file';
+  const chip = el('span', 'chat-file');
   chip.title = f.name;
-  const icon = document.createElement('span');
-  icon.className = 'pixel-icon';
-  icon.dataset.icon = 'file-text';
-  icon.setAttribute('aria-hidden', 'true');
-  const name = document.createElement('span');
-  name.className = 'chat-file-name';
-  name.textContent = f.name;
-  const n = document.createElement('span');
-  n.className = 'chat-file-n';
-  n.textContent = f.tokens == null ? (f.reading ? 'reading…' : 'counting…') : `${fmtN(f.tokens)} tokens`;
-  chip.append(icon, name, n);
+  const n = el('span', 'chat-file-n', f.tokens == null ? (f.reading ? 'reading…' : onRemove ? 'counting…' : '') : `${fmtN(f.tokens)} tokens`);
+  chip.append(icon('file-text'), el('span', 'chat-file-name', f.name), n);
   const room = ctx.limit ? ctx.limit - ctx.used : Infinity;
   if (onRemove && f.tokens != null && f.tokens > room) {
     chip.classList.add('warn');
     chip.title = `${f.name} — ${fmtN(f.tokens)} tokens, more than the ${fmtN(Math.max(0, room))} left in this conversation's context`;
   }
   if (onRemove) {
-    const x = document.createElement('button');
+    const x = el('button', '', '×');
     x.type = 'button';
-    x.textContent = '×';
     x.title = 'Remove ' + f.name;
     x.setAttribute('aria-label', 'Remove ' + f.name);
     x.addEventListener('click', e => { e.stopPropagation(); onRemove(); });
@@ -637,7 +1328,8 @@ function fileChip(f, onRemove) {
 function renderPending() {
   pendingBox.replaceChildren(...pending.map(f =>
     fileChip(f, () => { pending = pending.filter(p => p !== f); renderPending(); })));
-  pendingBox.hidden = compose.hidden || !pending.length;
+  pendingBox.hidden = !pending.length;
+  updateSend();
 }
 
 async function attach(files) {
@@ -710,15 +1402,17 @@ function ensureWorker() {
       case 'webgpu':
         if (msg.ok) {
           hasF16 = !!msg.f16;
-          const saved = MODELS.find(m => m.key === store.get(MODEL_KEY));
+          const saved = modelByKey(store.get(MODEL_KEY));
           if (saved && usable(saved)) model = saved;
           else if (!usable(model)) model = MODELS.find(usable);
+          modelChecked = true;
           fillPicker();
           if (store.get(downloadedKey(model.key))) startLoad();
           else show('gate');
-        } else show('no-webgpu');
+        } else { gpuOk = false; show(history.length ? 'chat' : 'no-webgpu'); }
+        showModelPill();
         break;
-      case 'no-webgpu': show('no-webgpu'); break;
+      case 'no-webgpu': gpuOk = false; show('no-webgpu'); showModelPill(); break;
       case 'loading':
         loadingDetail.textContent = msg.detail;
         break;
@@ -732,13 +1426,12 @@ function ensureWorker() {
       case 'ready':
         ready = true;
         store.set(downloadedKey(model.key), '1');
-        show('chat');
-        showCompose(true);
         ctx = { limit: msg.limit || 0, used: 0, parts: [] };
-        recount();
-        if (!log.childElementCount) addMsg('assistant', `Hello! I'm ${model.name}, a little language model running right here on your GPU. What shall we talk about?`);
-        say(`${model.name} ready — everything runs locally.`);
+        showChat();
         setBusy(false);
+        recount();
+        renderMeter();
+        say('');
         break;
       case 'context': applyContext(msg); break;
       case 'text-count': {
@@ -749,15 +1442,16 @@ function ensureWorker() {
       case 'token':
         if (msg.id !== genId) break;
         generating = msg.generated || 0;
+        if (!firstTokenAt) { firstTokenAt = performance.now(); say('Writing… — the square button stops it.'); }
         renderMeter();
         renderPanel();
-        if (currentBody) { streamText += msg.text; renderStream(); }
+        if (currentMsg) { streamText += msg.text; renderStream(); }
         break;
       case 'done':
         if (msg.id !== genId) break;
         /* keep the reply's tokens on the meter until the recount lands */
         generating = msg.generated || generating;
-        finishStream(msg.text ? renderFinal(msg.text) : undefined);
+        finishStream(msg.text || undefined);
         break;
       case 'error':
         /* a message too long for the window would fail on every later send
@@ -768,29 +1462,20 @@ function ensureWorker() {
           refused.el?.remove();
           currentMsg?.el.remove();
           input.value = refused.text ?? refused.content;   /* handed back to be shortened */
-          if (refused.files?.length) { pending = refused.files; renderPending(); }
-        }
-        if (currentMsg) { currentMsg.el.classList.remove('busy'); }
-        if (!ready) { show('gate'); say(''); loadingDetail.textContent = ''; }
-        say('Error: ' + msg.message);
-        setBusy(false);
-        currentMsg = null; currentBody = null; currentThink = null; streamText = '';
+          if (refused.pendingFiles?.length) { pending = refused.pendingFiles; renderPending(); }
+          if (history.length) saveCurrent(); else if (current) { chats = chats.filter(c => c !== current); current = null; persist(); renderList(); titleEl.textContent = 'New chat'; showChat(); }
+        } else if (currentMsg && !currentMsg.body.textContent) currentMsg.el.remove();
+        else if (currentMsg) currentMsg.el.classList.remove('busy');
+        if (!ready) { show('gate'); loadingDetail.textContent = ''; }
+        currentMsg = null; currentThink = null; streamText = '';
         generating = 0;
+        setBusy(false);
+        say('Error: ' + msg.message);
         renderMeter();
         break;
     }
   };
   return worker;
-}
-
-/* strip a think block from the authoritative final text */
-function renderFinal(text) {
-  const t = text.replace(/^\s+/, '');
-  if (t.startsWith('<think>')) {
-    const end = t.indexOf('</think>');
-    return end === -1 ? '' : t.slice(end + 8).replace(/^\s+/, '');
-  }
-  return text;
 }
 
 function startLoad() {
@@ -801,30 +1486,47 @@ function startLoad() {
   progressBar.style.width = '0%';
   loadingDetail.textContent = 'Starting…';
   say('');
+  showModelPill();
   ensureWorker().postMessage({ type: 'load', model: model.repo, dtype: b[0], gen: model.gen });
 }
 
 /* back to the picker: the worker goes with the old model, since terminating
- * it is what frees the GPU memory the weights were holding */
+ * it is what frees the GPU memory the weights were holding. The open chat
+ * stays open and carries on with whichever model is loaded next. */
 function changeModel() {
+  if (busy) finishStream();
   if (worker) { worker.terminate(); worker = null; }
   ready = false;
-  history = [];
-  dropped = 0; generating = 0; genId++;
+  generating = 0; genId++;
   ctx = { limit: 0, used: 0, parts: [] };
   pending = []; renderPending();
-  log.replaceChildren();
-  currentMsg = null; currentBody = null; currentThink = null; streamText = '';
   setBusy(false);
-  showCompose(false);
   fillPicker();
   show('gate');
+  showModelPill();
+  updateRegen();
   say('');
 }
 
-function send() {
-  const text = input.value.trim();
+function generate() {
+  currentMsg = assistantMsg(null);
+  currentMsg.el.classList.add('busy');
+  log.append(currentMsg.el);
+  show('chat');
+  scrollDown(true);
+  streamText = '';
+  streamStart = performance.now();
+  firstTokenAt = 0; thinkStart = 0; thinkEnd = 0;
+  generating = 0;
+  genId++;
+  setBusy(true);
+  say('Thinking…');
+  worker.postMessage({ type: 'generate', id: genId, messages: sent() });
+}
+
+function send(textOverride) {
   if (busy || !ready) return;
+  const text = (textOverride ?? input.value).trim();
   if (pending.some(f => f.reading)) { say('Still reading a file — one moment.'); return; }
   const files = pending.filter(f => f.text != null);
   if (!text && !files.length) return;
@@ -832,38 +1534,58 @@ function send() {
   input.style.height = 'auto';
   pending = [];
   renderPending();
-  const { el } = addMsg('user', text, files);
-  history.push({ role: 'user', content: withFiles(text, files), el, text, files });
-  currentMsg = addMsg('assistant', '');
-  currentMsg.el.classList.add('busy');
-  currentBody = currentMsg.body;
-  streamText = '';
-  setBusy(true);
-  say('Thinking…');
-  generating = 0;
-  genId++;
-  worker.postMessage({ type: 'generate', id: genId, messages: sent() });
+  const m = { role: 'user', content: withFiles(text, files), text,
+    files: files.map(f => ({ name: f.name, tokens: f.tokens })), pendingFiles: files };
+  if (!m.files.length) delete m.files;
+  history.push(m);
+  m.el = userMsg(m);
+  log.append(m.el);
+  saveCurrent();
+  generate();
 }
 
-function newConversation() {
-  if (busy) worker.postMessage({ type: 'interrupt' });
-  history = [];
-  dropped = 0; generating = 0; genId++;
-  pending = []; renderPending();
-  log.replaceChildren();
-  currentMsg = null; currentBody = null; currentThink = null; streamText = '';
-  setBusy(false);
-  if (ready) { addMsg('assistant', 'Fresh page! What next?'); say('Ready.'); recount(); }
+/* the last reply goes and the same conversation is asked again */
+function regenerate() {
+  if (busy || !ready || history.at(-1)?.role !== 'assistant') return;
+  history.pop().el?.remove();
+  saveCurrent();
+  generate();
+}
+
+function stop() {
+  if (busy) { worker.postMessage({ type: 'interrupt' }); say('Stopping…'); }
 }
 
 /* ---- UI events ---- */
-sendBtn.addEventListener('click', send);
+sendBtn.addEventListener('click', () => (busy ? stop() : send()));
 input.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) send(); }
 });
 input.addEventListener('input', () => {
   input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight, 110) + 'px';
+  input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+  updateSend();
+});
+pill.addEventListener('click', () => {
+  if (ready) changeModel();
+  else { show('gate'); showModelPill(); say(''); }
+});
+ctxMeter.addEventListener('click', () => toggleContext());
+$('[data-cmd="download"]').addEventListener('click', startLoad);
+$('.cc-sugg').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.hasAttribute('data-attach')) fileInput.click();
+  else send(b.dataset.prompt);
+});
+log.addEventListener('click', e => {
+  const b = e.target.closest('.cc-code-copy');
+  if (b) copyText(b.nextElementSibling.textContent, 'Code');
+});
+appRoot.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!dialogBack.hidden) closeDialog();
+  else if (narrow && drawerOpen) toggleSide(false);
 });
 
 const rms = appRoot.querySelectorAll('.rm');
@@ -877,11 +1599,13 @@ rms.forEach(m => {
       m.querySelectorAll('[data-need="busy"]').forEach(b => { b.disabled = !busy; });
       m.querySelectorAll('[data-need="ready"]').forEach(b => { b.disabled = !ready; });
       m.querySelectorAll('[data-need="idle"]').forEach(b => { b.disabled = !ready || busy; });
+      m.querySelectorAll('[data-need="chat"]').forEach(b => { b.disabled = !current; });
+      m.querySelectorAll('[data-need="saved"]').forEach(b => { b.disabled = !chats.length; });
       m.classList.add('open');
     }
   });
 });
-appRoot.querySelector('.rm-bar').addEventListener('click', e => {
+$('.rm-bar').addEventListener('click', e => {
   const cmd = e.target.closest('[data-cmd]');
   if (!cmd || cmd.disabled) return;
   closeRm();
@@ -890,21 +1614,30 @@ appRoot.querySelector('.rm-bar').addEventListener('click', e => {
     case 'model': changeModel(); break;
     case 'context': toggleContext(); break;
     case 'attach': fileInput.click(); break;
-    case 'stop': if (busy) { worker.postMessage({ type: 'interrupt' }); say('Stopping…'); } break;
-    case 'about': aboutPanel.hidden = !aboutPanel.hidden; break;
+    case 'rename': renameChat(); break;
+    case 'export': exportChat(); break;
+    case 'delete': if (current) deleteChat(current); break;
+    case 'stop': stop(); break;
+    case 'side': toggleSide(); break;
+    case 'about': showAbout(); break;
+    case 'credits': showCredits(); break;
+    case 'privacy': showPrivacy(); break;
+    case 'clear': clearChats(); break;
   }
 });
 appRoot.addEventListener('click', closeRm);
-ctxMeter.addEventListener('click', () => toggleContext());
-appRoot.querySelector('[data-cmd="download"]').addEventListener('click', startLoad);
 
 if (appRoot !== document) appRoot.host.addEventListener('clackos-disconnect', () => {
   if (worker) worker.terminate();
 }, { once: true });
 
-/* boot: probe WebGPU, then show the right screen */
+/* boot: list the saved chats, probe WebGPU, then show the right screen */
+loadChats();
+renderList();
+layoutSide();
 say('');
-showCompose(false);
+setBusy(false);
+show('');
 ensureWorker().postMessage({ type: 'check' });
 })();
 </script>
