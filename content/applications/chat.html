@@ -261,6 +261,9 @@
 .cc-dialog-body dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
 .cc-dialog-body dt { color: var(--sage); }
 .cc-dialog-body ul { padding-left: 18px; }
+.cc-dialog-body h3[id] { font-size: 11px; color: var(--ink); border-top: 1px solid var(--paper-line); padding-top: 12px; margin-top: 18px; }
+.cc-dialog-body h3[id]:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.cc-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 </style>
 <script src="../../assets/js/app-menu.js" defer></script>
 <script src="../../assets/js/app-bar.js" defer></script>
@@ -287,9 +290,9 @@
       <button data-cmd="context" data-need="ready"><span class="pixel-icon" data-icon="bulletlist" aria-hidden="true"></span>Show Context</button>
     </div></div>
     <div class="rm"><button>Help</button><div class="rm-dd">
-      <button data-cmd="about"><span class="pixel-icon" data-icon="info-box" aria-hidden="true"></span>About ClackChat</button>
-      <button data-cmd="credits"><span class="pixel-icon" data-icon="article" aria-hidden="true"></span>Credits &amp; Licences…</button>
-      <button data-cmd="privacy"><span class="pixel-icon" data-icon="eye-off" aria-hidden="true"></span>Privacy — Stays on This Machine</button>
+      <button data-cmd="help"><span class="pixel-icon" data-icon="info-box" aria-hidden="true"></span>ClackChat Help</button>
+      <button data-cmd="privacy"><span class="pixel-icon" data-icon="eye-off" aria-hidden="true"></span>Privacy &amp; Saved Chats</button>
+      <button data-cmd="credits"><span class="pixel-icon" data-icon="article" aria-hidden="true"></span>Credits &amp; Licences</button>
       <div class="sep"></div>
       <button data-cmd="clear" data-need="saved"><span class="pixel-icon" data-icon="trash" aria-hidden="true"></span>Clear All Saved Chats…</button>
     </div></div>
@@ -501,12 +504,14 @@ let gpuOk = true;
 
 /* ---- saved chats ----
  * Each conversation is { id, title, model, created, updated, dropped,
- * messages }, newest first, under one localStorage key. A message keeps what
- * the model was sent (`content`, files inlined) as well as what the page
- * shows (`text`, and `files` as names and token counts only), so a reopened
- * chat carries on exactly where it left off. File text is the bulk of it:
- * when the browser's quota is reached the file text in older chats is given
- * up first, then the oldest chats themselves. */
+ * messages }, one IndexedDB record apiece, kept newest first here. A message
+ * keeps what the model was sent (`content`, files inlined) as well as what
+ * the page shows (`text`, and `files` as names and token counts only), so a
+ * reopened chat carries on exactly where it left off. IndexedDB rather than
+ * localStorage because attached files make chats big: localStorage stops at
+ * about 5 MB per site, where IndexedDB may use a share of the free disk —
+ * usually gigabytes. When even that runs out, the oldest chats are purged
+ * to make room for the one being saved. */
 let chats = [];
 let current = null;           /* the open conversation, or null for a fresh page */
 let history = [];             /* current?.messages, with `el` for the on-screen element */
@@ -969,7 +974,7 @@ function applyContext(msg) {
   if (msg.dropped) {
     for (let i = dropped; i < dropped + msg.dropped && i < history.length; i++) history[i].el?.classList.add('out');
     dropped += msg.dropped;
-    if (current) { current.dropped = dropped; persist(); }
+    if (current) { current.dropped = dropped; saveChat(current); }
   }
   ctx = { limit: msg.limit, used: msg.used, parts: msg.parts };
   generating = 0;
@@ -979,11 +984,48 @@ function applyContext(msg) {
 }
 
 /* ---- saving and listing chats ---- */
-function loadChats() {
+const DB_NAME = 'clackos-chat';
+const DB_STORE = 'chats';
+let dbOpen = null;
+function db() {
+  return dbOpen ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE, { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => { dbOpen = null; reject(req.error); };
+  });
+}
+/* one transaction; resolves with the result of the request `fn` returns
+ * once the transaction has committed, so a write is on disk when it resolves */
+function tx(mode, fn) {
+  return db().then(d => new Promise((resolve, reject) => {
+    const t = d.transaction(DB_STORE, mode);
+    const req = fn(t.objectStore(DB_STORE));
+    t.oncomplete = () => resolve(req?.result);
+    t.onerror = t.onabort = () => reject(t.error || new Error('Saving failed.'));
+  }));
+}
+const validChat = c => c && c.id && Array.isArray(c.messages);
+
+/* Chats saved before the move to IndexedDB sat under one localStorage key;
+ * they are carried across once and the key removed. */
+async function loadChats() {
   try {
-    const parsed = JSON.parse(store.get(CHATS_KEY) || '[]');
-    chats = Array.isArray(parsed) ? parsed.filter(c => c && c.id && Array.isArray(c.messages)) : [];
-  } catch { chats = []; }
+    const legacy = store.get(CHATS_KEY);
+    if (legacy) {
+      let old = [];
+      try { old = JSON.parse(legacy); } catch {}
+      if (Array.isArray(old) && old.length) await tx('readwrite', s => { old.filter(validChat).forEach(c => s.put(c)); });
+      store.del(CHATS_KEY);
+    }
+    const all = await tx('readonly', s => s.getAll());
+    const opened = new Set(chats.map(c => c.id));   /* any made before the load finished */
+    chats = [...chats, ...(all || []).filter(c => validChat(c) && !opened.has(c.id))]
+      .sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  } catch {
+    say('This browser will not let ClackChat save chats, so they last only until the page closes.');
+  }
+  renderList();
 }
 
 const plain = m => {
@@ -1008,17 +1050,53 @@ function shedFiles(c) {
   return shed;
 }
 
-function persist() {
+const record = c => ({ ...c, messages: c.messages.map(plain) });
+const isQuota = err => err?.name === 'QuotaExceededError' || /quota/i.test(err?.message || '');
+
+/* Writes are chained so they reach the database in the order they were made,
+ * and a purge decided by one save is settled before the next one starts. */
+let saving = Promise.resolve();
+function saveChat(c) {
+  saving = saving.then(() => saveNow(c));
+  return saving;
+}
+async function saveNow(c) {
+  if (!chats.includes(c)) return;   /* deleted while waiting its turn */
+  let purged = 0;
   for (;;) {
-    if (store.set(CHATS_KEY, JSON.stringify(chats.map(c => ({ ...c, messages: c.messages.map(plain) }))))) return true;
-    /* over quota: oldest chats' files first, then the oldest chats */
-    const victim = [...chats].reverse().find(c => c !== current && c.messages.some(m => m.files?.length && !m.filesGone));
-    if (victim) { shedFiles(victim); continue; }
-    if (chats.length > 1 && chats.at(-1) !== current) { chats.pop(); continue; }
-    if (current && shedFiles(current)) continue;
-    say('This browser has no room left to save the chat — it will be lost when the page closes.');
-    return false;
+    try {
+      await tx('readwrite', s => s.put(record(c)));
+      break;
+    } catch (err) {
+      if (!isQuota(err)) { say('This chat could not be saved — it will be lost when the page closes.'); return; }
+      /* full: purge the oldest chat, then try again; a chat too big to fit
+       * on its own gives up its file text as a last resort */
+      const victim = [...chats].reverse().find(x => x !== c && x !== current);
+      if (victim) {
+        chats = chats.filter(x => x !== victim);
+        purged++;
+        try { await tx('readwrite', s => s.delete(victim.id)); } catch {}
+        continue;
+      }
+      if (shedFiles(c)) continue;
+      say('There is no room left in this browser to save this chat — it will be lost when the page closes.');
+      return;
+    }
   }
+  if (purged) {
+    renderList();
+    say(`Storage was full, so the ${purged === 1 ? 'oldest chat was' : `${purged} oldest chats were`} removed to make room.`);
+  }
+}
+
+/* Browsers may clear a site's storage under disk pressure unless it is marked
+ * persistent. Asked once, when the first chat is saved; Chrome decides on its
+ * own, Firefox asks the visitor, and a no just leaves things as they were. */
+let persistAsked = false;
+function askPersist() {
+  if (persistAsked) return;
+  persistAsked = true;
+  navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 }
 
 function titleFrom(m) {
@@ -1034,13 +1112,14 @@ function saveCurrent(modelKey) {
     current = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       title: titleFrom(history[0]), created: Date.now(), messages: history };
     chats.unshift(current);
+    askPersist();
   }
   current.messages = history;
   current.updated = Date.now();
   current.dropped = dropped;
   if (modelKey) current.model = modelKey;
   chats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  persist();
+  saveChat(current);
   titleEl.textContent = current.title;
   renderList();
 }
@@ -1096,9 +1175,8 @@ function leaveCurrent() {
   pending = []; renderPending();
 }
 
-/* An old chat carries on with whichever model is loaded: switching models
- * means a fresh download or at least a reload into GPU memory, which is not
- * worth paying just to reread a conversation. */
+/* An old chat recorded with another model asks whether to switch to it; with
+ * no model loaded yet, the picker simply starts on the chat's model. */
 function openChat(c) {
   if (c === current) { closeDrawer(); return; }
   leaveCurrent();
@@ -1111,9 +1189,13 @@ function openChat(c) {
   renderMeter();
   closeDrawer();
   const m = modelByKey(c.model);
-  if (ready && m && m !== model) say(`Started with ${m.name}; carrying on with ${model.name}.`);
-  else if (!ready && gpuOk) say('Load a model to carry on with this chat — any of them can pick it up.');
-  else say('');
+  const other = m && m !== model && modelChecked && gpuOk && usable(m) ? m : null;
+  say('');
+  if (ready && other) offerSwitch(other);
+  else if (!ready && gpuOk && view !== 'loading') {
+    if (other) { model = other; store.set(MODEL_KEY, other.key); fillPicker(); }
+    say('Load a model to carry on with this chat.');
+  }
 }
 
 function newConversation() {
@@ -1128,10 +1210,14 @@ function newConversation() {
   if (ready) input.focus();
 }
 
+function forget(c) {
+  chats = chats.filter(x => x !== c);
+  saving = saving.then(() => tx('readwrite', s => s.delete(c.id))).catch(() => {});
+}
+
 function deleteChat(c) {
   if (!confirm(`Delete “${c.title}”? It cannot be brought back.`)) return;
-  chats = chats.filter(x => x !== c);
-  persist();
+  forget(c);
   if (c === current) newConversation();
   else renderList();
 }
@@ -1139,7 +1225,7 @@ function deleteChat(c) {
 function clearChats() {
   if (!chats.length || !confirm(`Delete all ${chats.length} saved chat${chats.length === 1 ? '' : 's'} from this browser? They cannot be brought back.`)) return;
   chats = [];
-  store.del(CHATS_KEY);
+  saving = saving.then(() => tx('readwrite', s => s.clear())).catch(() => {});
   newConversation();
 }
 
@@ -1148,7 +1234,7 @@ function renameChat() {
   const t = prompt('Rename chat', current.title);
   if (t == null || !t.trim()) return;
   current.title = t.trim().slice(0, 120);
-  persist();
+  saveChat(current);
   titleEl.textContent = current.title;
   renderList();
 }
@@ -1205,12 +1291,12 @@ $('.cc-new').addEventListener('click', newConversation);
 
 /* ---- dialogs ---- */
 let dialogReturn = null;
-function openDialog(title, nodes) {
-  dialogReturn = document.activeElement;
+function openDialog(title, nodes, focus) {
+  if (dialogBack.hidden) dialogReturn = document.activeElement;
   dialogTitle.textContent = title;
   dialogBody.replaceChildren(...nodes);
   dialogBack.hidden = false;
-  $('.cc-dialog-close').focus();
+  (focus || $('.cc-dialog-close')).focus();
 }
 function closeDialog() {
   if (dialogBack.hidden) return;
@@ -1223,16 +1309,10 @@ dialogBack.addEventListener('click', e => { if (e.target === dialogBack) closeDi
 const para = (...parts) => { const p = el('p'); p.append(...parts); return p; };
 const h3 = t => el('h3', '', t);
 
-function showAbout() {
-  openDialog('About ClackChat', [
-    para(el('b', '', 'ClackChat'), ' — local AI chat for ClackOS.'),
-    para('A small language model runs inside your browser on your own GPU, via WebGPU. Once its weights are downloaded nothing you type leaves the machine.'),
-    para(ready ? `Running now: ${model.name}.` : 'No model is loaded yet.', ' The window shows how much of its context the conversation fills; click the meter to see exactly what the model can see.'),
-    para('Attach text, code or PDFs with the button in the message box, by dropping them on the window, or by pasting. Enter sends, Shift+Enter starts a new line.'),
-  ]);
-}
-
-function showCredits() {
+/* Help is one dialog — what ClackChat is, how to use it, where chats are
+ * kept, and the credits and licences — and the Help menu's items open it at
+ * the section they name. */
+function showHelp(section) {
   const dl = el('dl');
   const row = (term, ...dd) => { const d = el('dd'); d.append(...dd); dl.append(el('dt', '', term), d); };
   row('Inference', link('https://github.com/huggingface/transformers.js', 'Transformers.js'), ' by Hugging Face · ', link('../../vendor/transformers/LICENSE', 'Apache-2.0'));
@@ -1240,20 +1320,62 @@ function showCredits() {
   row('PDF text', link('https://github.com/ArtifexSoftware/mupdf.js', 'MuPDF.js'), ' by Artifex · ', link('../../vendor/mupdf/LICENSE-AGPL-3.0.txt', 'AGPL-3.0'));
   const others = el('ul');
   for (const m of MODELS) if (m !== model) { const li = el('li'); li.append(...describeModel(m).childNodes); others.append(li); }
-  openDialog('Credits & Licences', [
+  const usage = para('');
+  const jump = () => { if (section) dialogBody.querySelector('#cc-help-' + section)?.scrollIntoView({ block: 'start' }); };
+  /* the figure arrives after the dialog opens and pushes the credits down,
+   * so a jump to them is made again once it is in */
+  navigator.storage?.estimate?.().then(({ usage: used, quota }) => {
+    if (!quota) return;
+    usage.textContent = `This site is using ${fmtBytes(used || 0)} of the ${fmtBytes(quota)} this browser allows it, saved chats and cached model weights together.`;
+    jump();
+  }).catch(() => {});
+  const sec = (id, title) => { const h = h3(title); h.id = 'cc-help-' + id; return h; };
+  openDialog('ClackChat Help', [
+    sec('about', 'About'),
+    para(el('b', '', 'ClackChat'), ' — local AI chat for ClackOS. A small language model runs inside your browser on your own GPU, via WebGPU. Once its weights are downloaded nothing you type leaves the machine.'),
+    para(ready ? `Running now: ${model.name}.` : 'No model is loaded yet.', ' Expect a small, occasionally confused assistant — it is a tiny model, not a datacentre.'),
+    sec('using', 'Using it'),
+    para('Enter sends, Shift+Enter starts a new line, and the square button stops a reply part-way. Attach text, code or PDFs with the button in the message box, by dropping them on the window, or by pasting.'),
+    para('The meter in the message box shows how much of the model\'s context the conversation fills; click it to see exactly what the model can see. Click the model\'s name at the top to change model.'),
+    sec('privacy', 'Privacy and saved chats'),
+    para('The model\'s weights are downloaded once from the Hugging Face Hub and cached by your browser. After that, what you type, the files you attach and the replies you get go no further than your GPU.'),
+    para('Past chats are saved in this browser so they are listed when you come back. Nobody else can see them, and they do not follow you to another browser or device. If the browser runs short of room, the oldest chats are removed first. Delete one from the chat list, or all of them with Help → Clear All Saved Chats.'),
+    usage,
+    sec('credits', 'Credits and licences'),
     h3(ready ? 'Model in use' : 'Model selected'), describeModel(model),
     h3('Engine'), dl,
     h3('Other models offered'), others,
   ]);
+  dialogBody.scrollTop = 0;
+  jump();
 }
 
-function showPrivacy() {
-  openDialog('Privacy', [
-    para('Everything ClackChat does happens in this browser tab.'),
-    para('The model\'s weights are downloaded once from the Hugging Face Hub and cached by your browser. After that, what you type and the replies you get go no further than your GPU.'),
-    para('Attached files are opened by your browser and turned into text here; they are never uploaded.'),
-    para('Past chats are saved in this browser\'s local storage so they are listed when you come back. Nobody else can see them, and they do not follow you to another browser or device. Delete one from the chat list, or all of them with Help → Clear All Saved Chats.'),
-  ]);
+/* Asked when a chat recorded with another model is opened while a model is
+ * loaded. Carrying on is the default — switching means loading the other
+ * model into GPU memory, and downloading it first if it is not cached. */
+function offerSwitch(m) {
+  const cached = !!store.get(downloadedKey(m.key));
+  const actions = el('div', 'cc-dialog-actions');
+  const keep = el('button', 'btn', `Keep ${model.name}`);
+  const swap = el('button', 'btn primary', `Switch to ${m.name}`);
+  keep.type = swap.type = 'button';
+  keep.addEventListener('click', closeDialog);
+  swap.addEventListener('click', () => { closeDialog(); switchModel(m); });
+  actions.append(keep, swap);
+  openDialog('Switch model?', [
+    para(`This chat was with ${m.name}. ${model.name} is loaded now — either can carry it on.`),
+    para(cached ? `${m.name} is already downloaded, so switching only takes a moment to load it.`
+      : `${m.name} has not been downloaded yet: switching fetches ${fmtSize(build(m)[1])} once.`),
+    actions,
+  ], swap);
+}
+
+function switchModel(m) {
+  changeModel();
+  model = m;
+  store.set(MODEL_KEY, m.key);
+  fillPicker();
+  startLoad();
 }
 
 /* ---- attachments ----
@@ -1265,7 +1387,7 @@ function showPrivacy() {
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;   /* ~500k tokens: beyond every window offered */
 const MAX_PDF_BYTES = 100 * 1024 * 1024;
 const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-const fmtBytes = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+const fmtBytes = n => n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 let mupdfLoad = null;
 async function pdfText(file) {
@@ -1463,7 +1585,7 @@ function ensureWorker() {
           currentMsg?.el.remove();
           input.value = refused.text ?? refused.content;   /* handed back to be shortened */
           if (refused.pendingFiles?.length) { pending = refused.pendingFiles; renderPending(); }
-          if (history.length) saveCurrent(); else if (current) { chats = chats.filter(c => c !== current); current = null; persist(); renderList(); titleEl.textContent = 'New chat'; showChat(); }
+          if (history.length) saveCurrent(); else if (current) { forget(current); current = null; renderList(); titleEl.textContent = 'New chat'; showChat(); }
         } else if (currentMsg && !currentMsg.body.textContent) currentMsg.el.remove();
         else if (currentMsg) currentMsg.el.classList.remove('busy');
         if (!ready) { show('gate'); loadingDetail.textContent = ''; }
@@ -1619,9 +1741,9 @@ $('.rm-bar').addEventListener('click', e => {
     case 'delete': if (current) deleteChat(current); break;
     case 'stop': stop(); break;
     case 'side': toggleSide(); break;
-    case 'about': showAbout(); break;
-    case 'credits': showCredits(); break;
-    case 'privacy': showPrivacy(); break;
+    case 'help': showHelp(); break;
+    case 'privacy': showHelp('privacy'); break;
+    case 'credits': showHelp('credits'); break;
     case 'clear': clearChats(); break;
   }
 });
@@ -1632,8 +1754,8 @@ if (appRoot !== document) appRoot.host.addEventListener('clackos-disconnect', ()
 }, { once: true });
 
 /* boot: list the saved chats, probe WebGPU, then show the right screen */
-loadChats();
 renderList();
+loadChats();
 layoutSide();
 say('');
 setBusy(false);

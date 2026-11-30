@@ -521,17 +521,25 @@ OpenSCAD, Markdown windows, and desktop actions.
   header names the chat and the loaded model, and clicking the model is
   Change Model.
 
-  Chats are saved in this browser's localStorage under
-  `clackos-chat-history` and nowhere else, grouped Today / Yesterday /
+  Chats are saved in this browser's IndexedDB (database `clackos-chat`, one
+  record per chat) and nowhere else, grouped Today / Yesterday /
   Previous 7 days / Previous 30 days / by month, searchable by title and
   text, each tagged with the model that last answered in it. An entry is
   created by a chat's first message, so a New Chat nobody typed into leaves
   nothing behind. Each message keeps what the model was sent (attached files
   inlined) as well as what the page shows, so a reopened chat carries on
-  where it left off — with whichever model is loaded, rather than reloading
-  the one it started with. When the browser's quota runs out, the file text
-  in the oldest chats is given up first (the question stays, with a note in
-  place of each file), then the oldest chats. Switching chats mid-reply keeps
+  where it left off. IndexedDB rather than localStorage because attached files
+  make chats big: localStorage stops at about 5 MB a site, IndexedDB may use a
+  share of the free disk. The first saved chat asks for persistent storage
+  (`navigator.storage.persist()` — Chrome decides by itself, Firefox asks the
+  visitor) so the browser does not clear chats under disk pressure. If a save
+  still hits the quota, the oldest chats are purged until it fits, and the
+  status line says how many went; a single chat too big on its own gives up
+  its file text last of all. Chats saved by the earlier localStorage version
+  (`clackos-chat-history`) are moved across once, on first load. Opening a
+  chat recorded with a different model asks whether to switch to it or keep
+  the loaded one, saying whether the switch means a download; with no model
+  loaded, the picker simply starts on the chat's model. Switching chats mid-reply keeps
   what had streamed so far in the chat it was asked in. With no model loaded,
   or no WebGPU, saved chats can still be read. Chat → Rename, Export as
   Markdown and Delete act on the open chat; Help → Clear All Saved Chats
@@ -544,10 +552,12 @@ OpenSCAD, Markdown windows, and desktop actions.
   goes through `assets/js/highlight.js` and gets a Copy button. Raw HTML, images
   and the site's `@[…]` embeds stay as text, so a reply can never make the
   page fetch anything. Each reply has Copy and, on the last one, Regenerate,
-  with its token count and speed. Help holds About, Privacy, and Credits &
-  Licences — the model in use, Transformers.js, ONNX Runtime, MuPDF.js and
-  the other models offered, with their licences — which used to be a strip
-  along the bottom of the window.
+  with its token count and speed. Help is a single dialog — About, Using it,
+  Privacy and saved chats (with how much storage the site is using), and
+  Credits and licences: the model in use, Transformers.js, ONNX Runtime,
+  MuPDF.js and the other models offered, with their licences, which used to
+  be a strip along the bottom of the window. Help → Privacy & Saved Chats and
+  Help → Credits & Licences open it at those sections.
 - `applications/audiogen/index.html` — local text-to-audio workspace; prompts
   and WAV output stay in the browser. Five models share one interface: **Meta
   MusicGen Small** (music, 656 MB), **Google Magenta RealTime 2** (music,
