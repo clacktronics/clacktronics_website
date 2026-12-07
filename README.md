@@ -234,6 +234,12 @@ Open studio,2026-08-14,2026-08-16,"Colchester Arts Centre",https://maps.app.goo.
 | `map` | optional `http(s)` link; when empty the app builds a Google Maps search from `location` |
 | `notes` | optional markdown |
 
+A line of its own reading `@[instagram](https://www.instagram.com/reel/CODE/)`
+in `notes` shows that post or reel in Instagram's embedded player. Only post
+addresses (`/p/`, `/reel/`, `/tv/`) embed; any other instagram.com link is shown
+as a plain "Watch on Instagram" link. Prefer the post address to a `/share/`
+link from the app, which can identify the account that shared it.
+
 Columns are matched by name and may appear in any order. Invalid dates are
 skipped. The Calendar app sorts rows, edits events, opens or saves local CSV,
 and commits to GitHub with an in-memory fine-grained token.
