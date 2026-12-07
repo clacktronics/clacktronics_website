@@ -463,6 +463,15 @@ OpenSCAD, Markdown windows, and desktop actions.
   PNG export, and saved instrument settings.
 - `applications/clacksweeper.html` — Minesweeper with standard and custom
   boards, keyboard play, sound, saved times, and automatic window sizing.
+- `applications/clackmaze.html` — ClackMaze, a first-person maze drawn a
+  pixel at a time in the theme palette: dither fog on the walls, the desktop's
+  checked drop shadow for a floor. The score is the length of the line walked
+  from start to beacon, drawn behind the player in the highlight colour; par is
+  the true shortest walkable line, found over a visibility graph of wall corners
+  grown by the player's width. Small, medium and large mazes have two, three and
+  five floors joined by one-way lifts (Space rides one, with an animated climb
+  through the slab); the map shows only the current floor. Maze numbers are
+  seeds, and best lines are kept in `localStorage`.
 - `applications/solitaire.html` — MIT-licensed Klondike with saved games,
   scoring, undo, hints, and auto-complete. Sources and licence are in
   `vendor/solitaire/`.
