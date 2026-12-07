@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="only light">
+<title>ClackMaze — ClackOS</title>
+<!-- crawler metadata — this app is a page in its own right, reachable from the
+     plain mirror and linkable on its own, so it says what it is. -->
+<meta name="robots" content="noindex,follow">
+<meta name="description" content="A first-person 3D maze for the ClackOS desktop: walk from the start to the beacon by the shortest line you can, while a highlight trail records every step.">
+<link rel="canonical" href="https://clacktronics.co.uk/content/applications/clackmaze.html">
+<meta property="og:site_name" content="Clacktronics">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ClackMaze — ClackOS">
+<meta property="og:url" content="https://clacktronics.co.uk/content/applications/clackmaze.html">
+<meta property="og:description" content="A first-person 3D maze for the ClackOS desktop: walk from the start to the beacon by the shortest line you can, while a highlight trail records every step.">
+<meta name="twitter:card" content="summary">
+<link rel="stylesheet" href="../../assets/css/fonts.css">
+<link rel="stylesheet" href="../../assets/css/app.css">
+<style>
+.maze-app { height: 100%; min-height: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
+/* The view is drawn one canvas pixel to one CSS pixel and scaled up without
+   smoothing, so the dither and the checked floor land on the same 1px grid as
+   every drop shadow on the desktop around it. */
+.maze-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--paper); }
+.maze-view {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  image-rendering: pixelated; cursor: grab; touch-action: none; outline: none;
+}
+.maze-view:active { cursor: grabbing; }
+
+/* The OS drop shadow, borrowed whole: a 2px checker of --shadow laid behind a
+   box and pushed down and to the right. Every floating thing in the game wears
+   one — the map, the readout, the cards — as the windows themselves do. */
+.grid-shadow { position: absolute; z-index: 1; }
+.grid-shadow::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  transform: translate(var(--drop, 5px), var(--drop, 5px));
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--shadow) 55%, transparent) 0 25%, transparent 0 50%);
+  background-size: 2px 2px;
+}
+/* The box's own fill sits on a second layer, as a window's paper does, so the
+   shadow can sit behind it inside the same stacking context; the border stays
+   on the element, outside the fill. */
+.grid-shadow::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--box-bg, transparent); }
+.maze-map { top: 12px; right: 14px; --drop: 5px; line-height: 0; }
+.maze-map canvas {
+  display: block; border: 2px solid var(--strong-text); background: var(--paper); image-rendering: pixelated;
+}
+.maze-map[hidden] { display: none; }
+.maze-hud {
+  left: 12px; bottom: 14px; --drop: 4px; display: flex; gap: 12px; align-items: baseline;
+  padding: 5px 10px; border: 2px solid var(--strong-text); --box-bg: var(--paper);
+  color: var(--strong-text); font-size: 11.5px; font-weight: 600; letter-spacing: .06em;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.maze-hud b { color: var(--leaf-deep); font-weight: 700; }
+.maze-hud span { color: var(--sage); font-weight: 500; }
+.maze-tag {
+  right: 14px; bottom: 14px; --drop: 4px; padding: 5px 10px; border: 2px solid var(--strong-text);
+  --box-bg: var(--strong-text); color: var(--paper); font-size: 11px; font-weight: 600; letter-spacing: .1em;
+}
+.maze-card {
+  left: 50%; top: 50%; translate: -50% -50%; width: min(340px, calc(100% - 48px)); --drop: 7px;
+  border: 2px solid var(--strong-text); --box-bg: var(--paper); color: var(--ink-soft);
+  padding: 14px 16px 15px; font-size: 12px; line-height: 1.6; pointer-events: none;
+}
+.maze-card h2 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--strong-text); margin-bottom: 6px; }
+.maze-card kbd {
+  display: inline-block; min-width: 1.6em; padding: 0 4px; border: 1px solid var(--strong-text);
+  text-align: center; font: inherit; font-size: 11px; line-height: 1.5;
+}
+.maze-card .hint { margin-top: 8px; color: var(--sage); font-size: 11px; }
+.maze-card[hidden] { display: none; }
+
+.maze-modal {
+  position: absolute; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; padding: 18px;
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--shadow) 30%, transparent) 0 25%, transparent 0 50%);
+  background-size: 2px 2px;
+}
+.maze-modal.open { display: flex; }
+.maze-dialog { position: relative; width: min(370px, 94%); max-height: 92%; overflow: visible; }
+.maze-dialog::before {
+  content: ''; position: absolute; inset: 0; transform: translate(8px, 8px); pointer-events: none;
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--shadow) 70%, transparent) 0 25%, transparent 0 50%);
+  background-size: 2px 2px;
+}
+.maze-dialog-inner { position: relative; border: 2px solid var(--ink); background: var(--paper); max-height: 100%; overflow: auto; }
+.maze-dialog header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 11px; color: var(--menu-text); background: var(--ink);
+}
+.maze-dialog header h2 { font-size: 12px; font-weight: 600; }
+.maze-dialog header button { all: unset; cursor: pointer; line-height: 0; }
+.maze-dialog header .pixel-icon { width: 17px; height: 17px; }
+.maze-dialog-body { display: flex; flex-direction: column; gap: 12px; padding: 15px; line-height: 1.55; }
+.maze-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.maze-dialog-actions .btn { padding: 8px 13px; }
+.maze-stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.maze-stats th, .maze-stats td { padding: 5px 7px; border-bottom: 1px solid var(--paper-line); text-align: left; font-weight: 500; }
+.maze-stats td { text-align: right; font-weight: 600; color: var(--strong-text); }
+.maze-stats tr.score td { color: var(--leaf-deep); font-size: 15px; }
+.maze-dialog-body input[type="number"] {
+  width: 120px; padding: 6px 8px; border: 1px solid var(--ink); border-radius: 5px;
+  color: var(--control-text); background: var(--paper-deep); font: inherit;
+}
+.maze-dialog-body label { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.rm-dd .menu-check { width: 15px; display: inline-block; text-align: center; font-weight: 600; }
+.rm-dd .key { margin-left: auto; color: var(--sage); }
+.maze-floor {
+  position: absolute; left: 0; top: calc(100% + 6px); padding: 2px 7px; border: 2px solid var(--strong-text);
+  background: var(--strong-text); color: var(--paper); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; line-height: 1.5;
+}
+.maze-floor[hidden] { display: none; }
+.maze-lift {
+  left: 50%; bottom: 58px; translate: -50% 0; --drop: 4px; display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 10px; border: 2px solid var(--strong-text); --box-bg: var(--paper);
+  color: var(--strong-text); font-size: 11px; font-weight: 600; letter-spacing: .1em;
+}
+.maze-lift button {
+  all: unset; cursor: pointer; padding: 3px 8px; border: 1.5px solid var(--strong-text); font-size: 11px; letter-spacing: .04em;
+  color: var(--strong-text); background: var(--paper);
+}
+.maze-lift button b { font-size: 9px; }
+.maze-lift button:hover { background: var(--strong-text); color: var(--paper); }
+.maze-lift button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.maze-lift[hidden] { display: none; }
+.maze-flash {
+  left: 50%; top: 14px; translate: -50% 0; --drop: 4px; padding: 5px 10px; border: 2px solid var(--strong-text);
+  --box-bg: var(--paper); color: var(--strong-text); font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.maze-flash[hidden] { display: none; }
+.maze-card-lifts[hidden] { display: none; }
+@media (max-width: 420px) {
+  .maze-hud { gap: 8px; padding-inline: 7px; font-size: 10.5px; }
+  .maze-tag { display: none; }
+}
+</style>
+<script src="../../assets/js/app-menu.js" defer></script>
+<script src="../../assets/js/app-bar.js" defer></script>
+<script src="../../assets/js/app-home.js" defer></script>
+<script src="../../assets/js/analytics.js" defer></script>
+</head>
+<body>
+<div class="app maze-app">
+  <div class="rm-bar">
+    <div class="rm"><button>Game</button><div class="rm-dd">
+      <button data-cmd="new"><span class="pixel-icon" data-icon="reload" aria-hidden="true"></span>New Maze <span class="key">N</span></button>
+      <button data-cmd="retry"><span class="pixel-icon" data-icon="undo" aria-hidden="true"></span>Try Again <span class="key">R</span></button>
+      <button data-cmd="number"><span class="pixel-icon" data-icon="map-pin" aria-hidden="true"></span>Maze Number&hellip;</button>
+      <div class="sep"></div>
+      <button data-size="small"><span class="menu-check" aria-hidden="true"></span>Small <span class="key">2 floors</span></button>
+      <button data-size="medium"><span class="menu-check" aria-hidden="true"></span>Medium <span class="key">3 floors</span></button>
+      <button data-size="large"><span class="menu-check" aria-hidden="true"></span>Large <span class="key">5 floors</span></button>
+      <div class="sep"></div>
+      <button data-toggle="lifts"><span class="menu-check" aria-hidden="true"></span>Floors &amp; Lifts</button>
+      <div class="sep"></div>
+      <button data-cmd="best"><span class="pixel-icon" data-icon="analytics" aria-hidden="true"></span>Best Lines&hellip;</button>
+    </div></div>
+    <div class="rm"><button>View</button><div class="rm-dd">
+      <button data-toggle="map"><span class="menu-check" aria-hidden="true"></span>Map <span class="key">M</span></button>
+      <button data-toggle="fog"><span class="menu-check" aria-hidden="true"></span>Dither Fog</button>
+      <button data-toggle="solution" disabled><span class="menu-check" aria-hidden="true"></span>Shortest Line <span class="key">L</span></button>
+    </div></div>
+    <div class="rm"><button>Help</button><div class="rm-dd">
+      <button data-cmd="help"><span class="pixel-icon" data-icon="info-box" aria-hidden="true"></span>How to Play</button>
+      <button data-cmd="about"><span class="pixel-icon" data-icon="grid-3x3" aria-hidden="true"></span>About ClackMaze</button>
+    </div></div>
+  </div>
+
+  <div class="maze-stage">
+    <canvas class="maze-view" tabindex="0" aria-label="First-person view of the maze"></canvas>
+    <div class="maze-map grid-shadow"><canvas aria-label="Map of the floor you are on"></canvas><div class="maze-floor"></div></div>
+    <div class="maze-hud grid-shadow" aria-live="off">
+      <div>LINE <b class="maze-line">0.0</b></div>
+      <div><span>PAR</span> <span class="maze-par">—</span></div>
+      <div><span>TIME</span> <span class="maze-time">0.0</span></div>
+    </div>
+    <div class="maze-tag grid-shadow"></div>
+    <div class="maze-lift grid-shadow" hidden>
+      <span>LIFT</span>
+      <button data-lift aria-label="Ride the lift"><b class="maze-lift-arrow">&#9650;</b> Space</button>
+    </div>
+    <div class="maze-flash grid-shadow" hidden></div>
+    <div class="maze-card grid-shadow">
+      <h2>Walk the shortest line</h2>
+      Get to the <b>beacon</b> by the shortest line you can. Your trail follows you round in the highlight colour; cut the corners close.
+      <span class="maze-card-lifts">The maze has <b class="maze-card-floors">several</b> floors joined by lifts, and the map only shows the floor you are on, so remember the others.</span>
+      <div class="hint"><kbd>W</kbd><kbd>S</kbd> / <kbd>&uarr;</kbd><kbd>&darr;</kbd> walk &nbsp;·&nbsp; <kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd> turn &nbsp;·&nbsp; drag to look<span class="maze-card-lifts"> &nbsp;·&nbsp; <kbd>Space</kbd> rides a lift</span></div>
+    </div>
+
+    <div class="maze-modal" role="presentation" aria-hidden="true">
+      <section class="maze-dialog" role="dialog" aria-modal="true" aria-labelledby="maze-dialog-title"><div class="maze-dialog-inner">
+        <header><h2 id="maze-dialog-title">ClackMaze</h2><button data-dialog-close aria-label="Close"><span class="pixel-icon" data-icon="close" aria-hidden="true"></span></button></header>
+        <div class="maze-dialog-body"></div>
+      </div></section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+const appRoot = window.ClackOSMountRoot || document.currentScript?.getRootNode() || document;
+const $ = sel => appRoot.querySelector(sel);
+const view = $('.maze-view'), mapWrap = $('.maze-map'), mapCanvas = $('.maze-map canvas'), floorEl = $('.maze-floor');
+const lineEl = $('.maze-line'), parEl = $('.maze-par'), timeEl = $('.maze-time'), tagEl = $('.maze-tag');
+const liftEl = $('.maze-lift'), flashEl = $('.maze-flash');
+const card = $('.maze-card'), modal = $('.maze-modal'), dialogTitle = $('#maze-dialog-title'), dialogBody = $('.maze-dialog-body');
+
+/* Sizes are counted in maze cells; the grid the game walks is twice that plus
+   one, since every cell has a wall slot on each side. A bigger maze is taller
+   as well as wider: each size has its own number of floors, unless Floors &
+   Lifts is turned off for a flat maze. One grid square is a
+   metre as far as the readout is concerned, and so is one storey: a lift ride
+   adds a metre to the line, in the par as in the player's. */
+const SIZES = { small: { cells: 5, floors: 2, label: 'Small' }, medium: { cells: 7, floors: 3, label: 'Medium' }, large: { cells: 10, floors: 5, label: 'Large' } };
+const SETTINGS_KEY = 'clackmaze-settings-v2', BEST_KEY = 'clackmaze-best-v2';
+/* The player is a square half this wide. The par line is worked out against
+   walls grown by exactly this much, so it is a line a player really can walk —
+   brushing every corner, never through one. */
+const R = 0.2, FINISH_R = 0.32, FOV = 72 * Math.PI / 180;
+const WALK = 2.3, TURN = 2.3, TRAIL_STEP = 0.06, RIDE_TIME = 1.4, SLAB = 0.3;
+
+const loadJSON = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; } };
+const settings = loadJSON(SETTINGS_KEY, { size: 'small', lifts: true, map: true, fog: true });
+if (!SIZES[settings.size]) settings.size = 'small';
+const floorCount = () => settings.lifts ? SIZES[settings.size].floors : 1;
+let best = loadJSON(BEST_KEY, {});
+const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} };
+const saveBest = () => { try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch {} };
+
+// ---- maze ------------------------------------------------------------------
+function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+function makeFloor(cells, r) {
+  const N = cells * 2 + 1, g = new Uint8Array(N * N).fill(1);
+  const seen = new Uint8Array(cells * cells), stack = [[0, 0]];
+  seen[0] = 1; g[N + 1] = 0;
+  while (stack.length) {
+    const [x, y] = stack[stack.length - 1];
+    const next = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dy]) => [x + dx, y + dy, dx, dy])
+      .filter(([nx, ny]) => nx >= 0 && ny >= 0 && nx < cells && ny < cells && !seen[ny * cells + nx]);
+    if (!next.length) { stack.pop(); continue; }
+    const [nx, ny, dx, dy] = next[Math.floor(r() * next.length)];
+    g[(y * 2 + 1 + dy) * N + x * 2 + 1 + dx] = 0;
+    g[(ny * 2 + 1) * N + nx * 2 + 1] = 0;
+    seen[ny * cells + nx] = 1; stack.push([nx, ny]);
+  }
+  return g;
+}
+/* A stack of perfect mazes, one per floor, joined by lifts. Each lift is a
+   shaft between two neighbouring floors at one cell; the cells are picked well
+   apart so a floor's lifts are worth telling from one another, and the start
+   cell never holds one. No square holds two lifts, so every lift goes just one
+   way and a single key can ride any of them. up[f] and down[f] mark, per grid square of floor f,
+   where a lift leaves for the floor above or below. */
+function makeMaze(cells, floors, seed) {
+  const r = rng(seed * 2654435761 + floors * 97), N = cells * 2 + 1;
+  const g = Array.from({ length: floors }, () => makeFloor(cells, r));
+  const up = g.map(() => new Uint8Array(N * N)), down = g.map(() => new Uint8Array(N * N));
+  const perPair = Math.max(2, Math.round(cells / 2.5));
+  for (let f = 0; f < floors - 1; f++) {
+    const chosen = [];
+    for (let tries = 0; chosen.length < perPair && tries < 400; tries++) {
+      const cx = Math.floor(r() * cells), cy = Math.floor(r() * cells);
+      if (cx === 0 && cy === 0) continue;
+      const spread = tries < 250 ? Math.max(2, cells / 2.2) : 1;
+      if (chosen.some(([x, y]) => Math.abs(x - cx) + Math.abs(y - cy) < spread)) continue;
+      // a lift arriving here from below already fills this square, and a square holds one lift
+      if (down[f][(cy * 2 + 1) * N + cx * 2 + 1]) continue;
+      chosen.push([cx, cy]);
+    }
+    for (const [cx, cy] of chosen) { const i = (cy * 2 + 1) * N + cx * 2 + 1; up[f][i] = 1; down[f + 1][i] = 1; }
+  }
+  return { N, floors, g, up, down };
+}
+
+/* The shortest line a player can walk from start to beacon, across floors.
+   Walls are grown by the player's half-width, which turns each floor into a
+   field of rectangles; the shortest path through rectangles bends only at
+   their outer corners, so on each floor the answer runs along a visibility
+   graph of those corners. A lift can be boarded anywhere in its cell, so each
+   lift offers a small lattice of boarding points, joined to the same point one
+   storey away by an edge a metre long. Edges are tested only as Dijkstra
+   reaches them, and most fail at the first wall square their centre line
+   crosses. The lattice is coarse, so a player can very occasionally beat par
+   by a hair; efficiency is capped at 100%. */
+function shortestLine(m, start, goal, goalFloor) {
+  const { N, g, floors, up } = m, E = 1e-4;
+  const wall = (f, x, y) => x < 0 || y < 0 || x >= N || y >= N || g[f][y * N + x] === 1;
+  const pts = [], floorOf = [], partner = [];
+  const add = (f, p) => { pts.push(p); floorOf.push(f); partner.push(-1); return pts.length - 1; };
+  add(0, start); add(goalFloor, goal);
+  for (let f = 0; f < floors; f++) {
+    for (let py = 0; py <= N; py++) for (let px = 0; px <= N; px++) {
+      const quad = [wall(f, px - 1, py - 1), wall(f, px, py - 1), wall(f, px - 1, py), wall(f, px, py)];
+      if (quad.filter(Boolean).length !== 1) continue; // only an outside corner can be wrapped round
+      const sx = quad[0] || quad[2] ? 1 : -1, sy = quad[0] || quad[1] ? 1 : -1;
+      add(f, [px + sx * (R + E), py + sy * (R + E)]);
+    }
+  }
+  const lattice = [R + E, .5, 1 - R - E];
+  for (let f = 0; f < floors - 1; f++) for (let i = 0; i < N * N; i++) if (up[f][i]) {
+    const cx = i % N, cy = (i / N) | 0;
+    for (const u of lattice) for (const v of lattice) {
+      const a = add(f, [cx + u, cy + v]), b = add(f + 1, [cx + u, cy + v]);
+      partner[a] = b; partner[b] = a;
+    }
+  }
+  const clear = (f, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), steps = Math.ceil(len / .25);
+    for (let i = 1; i < steps; i++) if (wall(f, Math.floor(a[0] + dx * i / steps), Math.floor(a[1] + dy * i / steps))) return false;
+    const x0 = Math.floor(Math.min(a[0], b[0]) - R), x1 = Math.floor(Math.max(a[0], b[0]) + R);
+    const y0 = Math.floor(Math.min(a[1], b[1]) - R), y1 = Math.floor(Math.max(a[1], b[1]) + R);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!wall(f, x, y)) continue;
+      let t0 = 0, t1 = 1;
+      const slab = (p, d, lo, hi) => {
+        if (Math.abs(d) < 1e-12) return p > lo && p < hi;
+        let u = (lo - p) / d, v = (hi - p) / d; if (u > v) [u, v] = [v, u];
+        t0 = Math.max(t0, u); t1 = Math.min(t1, v); return t0 < t1;
+      };
+      if (slab(a[0], dx, x - R, x + 1 + R) && slab(a[1], dy, y - R, y + 1 + R) && t1 - t0 > 1e-9) return false;
+    }
+    return true;
+  };
+  const n = pts.length, d = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
+  const byFloor = Array.from({ length: floors }, () => []);
+  floorOf.forEach((f, i) => byFloor[f].push(i));
+  d[0] = 0;
+  for (;;) {
+    let u = -1; for (let i = 0; i < n; i++) if (!done[i] && d[i] < Infinity && (u < 0 || d[i] < d[u])) u = i;
+    if (u < 0 || u === 1) break;
+    done[u] = 1;
+    const p = partner[u];
+    if (p >= 0 && !done[p] && d[u] + 1 < d[p]) { d[p] = d[u] + 1; prev[p] = u; }
+    for (const v of byFloor[floorOf[u]]) {
+      if (done[v]) continue;
+      const w = Math.hypot(pts[v][0] - pts[u][0], pts[v][1] - pts[u][1]);
+      if (d[u] + w < d[v] && clear(floorOf[u], pts[u], pts[v])) { d[v] = d[u] + w; prev[v] = u; }
+    }
+  }
+  const path = []; for (let i = 1; i >= 0; i = prev[i]) path.unshift([pts[i][0], pts[i][1], floorOf[i]]);
+  return { length: d[1], path };
+}
+
+// ---- game state ----------------------------------------------------------------
+let maze, seed, startPt, goalPt, goalFloor, par, solution, player, trail, lineLen, rides, state, elapsed, showSolution;
+let segGrid; // per floor: trail segments bucketed by grid square, for drawing the ribbon on the floor
+let ride = null; // a lift journey under way: { from, to, t }
+const keys = new Set();
+
+function newMaze(nextSeed) {
+  seed = nextSeed ?? (1 + Math.floor(Math.random() * 99999));
+  maze = makeMaze(SIZES[settings.size].cells, floorCount(), seed);
+  const { N, floors, g, up, down } = maze;
+  /* the beacon goes on the top floor, in the square furthest from the start
+     counting lift rides, so every floor tends to be worth visiting */
+  const dist = new Int32Array(floors * N * N).fill(-1), q = [N + 1];
+  dist[N + 1] = 0;
+  for (let h = 0; h < q.length; h++) {
+    const c = q[h], f = (c / (N * N)) | 0, i = c % (N * N);
+    const next = [i + 1, i - 1, i + N, i - N].filter(j => !g[f][j]).map(j => f * N * N + j);
+    if (up[f][i]) next.push(c + N * N);
+    if (down[f][i]) next.push(c - N * N);
+    for (const n of next) if (dist[n] < 0) { dist[n] = dist[c] + 1; q.push(n); }
+  }
+  let goalC = -1;
+  for (let i = 0; i < N * N; i++) { const c = (floors - 1) * N * N + i; if (dist[c] > (goalC < 0 ? -1 : dist[goalC])) goalC = c; }
+  goalFloor = floors - 1;
+  const gi = goalC % (N * N);
+  startPt = [1.5, 1.5]; goalPt = [gi % N + .5, ((gi / N) | 0) + .5];
+  const line = shortestLine(maze, startPt, goalPt, goalFloor);
+  // the finish is a disc round the beacon, so par stops at its edge
+  par = Math.max(0, line.length - FINISH_R); solution = line.path;
+  restart();
+}
+function restart() {
+  const { N, g } = maze;
+  const first = [[1, 0], [0, 1], [-1, 0], [0, -1]].find(([dx, dy]) => !g[0][(1 + dy) * N + 1 + dx]) || [1, 0];
+  player = { x: startPt[0], y: startPt[1], a: Math.atan2(first[1], first[0]), f: 0 };
+  trail = [[player.x, player.y, 0]]; lineLen = 0; rides = 0; elapsed = 0; state = 'ready'; showSolution = false; ride = null;
+  segGrid = Array.from({ length: maze.floors }, () => new Map());
+  card.hidden = false; closeDialog(); keys.clear();
+  appRoot.querySelectorAll('.maze-card-lifts').forEach(el => { el.hidden = maze.floors < 2; });
+  $('.maze-card-floors').textContent = ['', 'one', 'two', 'three', 'four', 'five'][maze.floors];
+  tagEl.textContent = `${SIZES[settings.size].label.toUpperCase()}${maze.floors > 1 ? ' ×' + maze.floors : ''} · No. ${seed}`;
+  parEl.textContent = par.toFixed(1);
+  sizeMap(); updateHud(); updateLiftPrompt(); invalidate();
+}
+
+function isWall(f, x, y) {
+  const { N, g } = maze;
+  return x < 0 || y < 0 || x >= N || y >= N || g[f][y * N + x] === 1;
+}
+function boxHits(x, y) {
+  for (let gy = Math.floor(y - R); gy <= Math.floor(y + R - 1e-9); gy++)
+    for (let gx = Math.floor(x - R); gx <= Math.floor(x + R - 1e-9); gx++) if (isWall(player.f, gx, gy)) return true;
+  return false;
+}
+/* Move one axis at a time and, when blocked, settle flush against the wall
+   rather than stopping short — so a player sliding along a corridor wall walks
+   the same tight line the par calculation assumes. A move that clips the very
+   corner of a wall by a hair is eased round it instead of stopping dead: the
+   box is nudged sideways just clear of the corner, never into anything, so it
+   can no more cut through a wall than the par line can. */
+const NUDGE = 0.09;
+function slideAxis(axis, delta) {
+  const p = [player.x, player.y], q = [...p]; q[axis] += delta;
+  const hits = v => boxHits(v[0], v[1]);
+  if (!hits(q)) { player.x = q[0]; player.y = q[1]; return; }
+  const other = 1 - axis;
+  for (const dir of [-1, 1]) {
+    // the nearest position along the other axis that clears the corner
+    const edge = dir < 0 ? Math.floor(p[other] + R) - R - 1e-6 : Math.floor(p[other] - R) + 1 + R + 1e-6;
+    if (Math.abs(edge - p[other]) > NUDGE || Math.sign(edge - p[other]) !== dir) continue;
+    const n = [...q]; n[other] = edge; const side = [...p]; side[other] = edge;
+    if (!hits(side) && !hits(n)) { player.x = n[0]; player.y = n[1]; return; }
+  }
+  const flush = delta > 0 ? Math.floor(q[axis] + R) - R - 1e-6 : Math.floor(q[axis] - R) + 1 + R + 1e-6;
+  if (Math.abs(flush - p[axis]) <= Math.abs(delta)) { const f = [...p]; f[axis] = flush; if (!hits(f)) { player.x = f[0]; player.y = f[1]; } }
+}
+function moveBy(dx, dy) {
+  if (dx) slideAxis(0, dx);
+  if (dy) slideAxis(1, dy);
+}
+function addTrailPoint(force) {
+  const last = trail[trail.length - 1], d = Math.hypot(player.x - last[0], player.y - last[1]);
+  if (d < 1e-6 || (!force && d < TRAIL_STEP)) return;
+  trail.push([player.x, player.y, player.f]); lineLen += d;
+  const i = trail.length - 2, a = trail[i], b = trail[i + 1], pad = 0.12, grid = segGrid[player.f];
+  for (let y = Math.floor(Math.min(a[1], b[1]) - pad); y <= Math.floor(Math.max(a[1], b[1]) + pad); y++)
+    for (let x = Math.floor(Math.min(a[0], b[0]) - pad); x <= Math.floor(Math.max(a[0], b[0]) + pad); x++) {
+      const k = y * 4096 + x; let list = grid.get(k); if (!list) grid.set(k, list = []); list.push(i);
+    }
+}
+/* the length as it stands, counting the stretch walked since the last trail point */
+const liveLine = () => { const l = trail[trail.length - 1]; return lineLen + Math.hypot(player.x - l[0], player.y - l[1]); };
+
+function updateHud() {
+  lineEl.textContent = liveLine().toFixed(1);
+  timeEl.textContent = elapsed.toFixed(1);
+}
+
+// ---- lifts -----------------------------------------------------------------
+const cellIndex = () => Math.floor(player.y) * maze.N + Math.floor(player.x);
+const liftHere = () => ({ up: !!maze.up[player.f][cellIndex()], down: !!maze.down[player.f][cellIndex()] });
+let liftShown = '';
+function updateLiftPrompt() {
+  const { up, down } = ride ? { up: false, down: false } : liftHere();
+  const key = up ? 'up' : down ? 'down' : '';
+  if (key === liftShown) return;
+  liftShown = key;
+  liftEl.hidden = !key;
+  liftEl.querySelector('.maze-lift-arrow').textContent = up ? '▲' : '▼';
+  liftEl.querySelector('[data-lift]').setAttribute('aria-label', up ? 'Ride the lift up' : 'Ride the lift down');
+}
+let flashTimer = 0;
+function flash(text) {
+  flashEl.textContent = text; flashEl.hidden = false;
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => { flashEl.hidden = true; }, 1400);
+}
+function useLift() {
+  if (ride || modal.classList.contains('open')) return;
+  const here = liftHere();
+  if (!here.up && !here.down) { if (maze.floors > 1) flash('Find a lift to change floors'); return; }
+  const dir = here.up ? 1 : -1;
+  if (state === 'ready') { state = 'walking'; card.hidden = true; }
+  if (state === 'walking') addTrailPoint(true);
+  keys.delete('w'); keys.delete('s'); keys.delete('arrowup'); keys.delete('arrowdown');
+  ride = { from: player.f, to: player.f + dir, t: 0 };
+  updateLiftPrompt(); invalidate();
+}
+function endRide() {
+  player.f = ride.to; ride = null;
+  if (state === 'walking') { lineLen += 1; rides++; trail.push([player.x, player.y, player.f]); }
+  updateLiftPrompt(); sizeMap(); invalidate();
+}
+
+// ---- colours ---------------------------------------------------------------
+/* Read from the theme on every change rather than once, so a palette picked
+   while the maze is open repaints it. Any CSS colour the theme uses is turned
+   into bytes by letting a 1px canvas parse it. */
+let C = {};
+const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+function rgb(css) {
+  probe.clearRect(0, 0, 1, 1); probe.fillStyle = '#000'; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data; return (255 << 24) | (b << 16) | (g << 8) | r;
+}
+function readPalette() {
+  const host = appRoot === document ? document.documentElement : appRoot.host;
+  const cs = getComputedStyle(host), v = n => cs.getPropertyValue(n).trim();
+  C = { paper: rgb(v('--paper') || '#fff'), line: rgb(v('--strong-text') || '#000'), leaf: rgb(v('--leaf') || '#0fc'),
+        leafCss: v('--leaf') || '#0fc', lineCss: v('--strong-text') || '#000', paperCss: v('--paper') || '#fff',
+        shadowCss: v('--shadow') || '#000', inkCss: v('--ink') || '#000' };
+  invalidate(); drawMap();
+}
+
+// ---- renderer --------------------------------------------------------------
+/* Every pixel is traced rather than drawn as a strip, so the view can hold two
+   floors at once. While a lift moves, the camera rises or sinks through a
+   shaft cut in the slab between storeys, and the slab's cut faces — the shadow
+   grid again — slide past the view; a pixel looking up or down the shaft sees
+   the other floor. Out of a lift, the same tracer simply has one floor to look
+   at. Each floor is ray-cast once per column for its walls, then each pixel
+   follows its own slope until it meets a wall, a floor, a ceiling or the side
+   of the shaft. */
+const BAYER = new Uint8Array([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]);
+const vctx = view.getContext('2d');
+let img, px32, W = 0, H = 0, dirty = true;
+let D, FACE, SIDE, CORNER; // per band, per column
+function invalidate() { dirty = true; }
+function sizeView() {
+  const w = Math.max(1, Math.round(view.clientWidth)), h = Math.max(1, Math.round(view.clientHeight));
+  if (w === W && h === H) return;
+  W = view.width = w; H = view.height = h;
+  img = vctx.createImageData(W, H); px32 = new Uint32Array(img.data.buffer);
+  D = [new Float32Array(W), new Float32Array(W)]; FACE = [new Float64Array(W), new Float64Array(W)];
+  SIDE = [new Uint8Array(W), new Uint8Array(W)];
+  CORNER = [new Uint8Array(W), new Uint8Array(W)];
+  sizeMap(); invalidate();
+}
+const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+
+function castColumns(f, band, dirX, dirY, plX, plY) {
+  const { N, g } = maze, grid = g[f], dist = D[band], face = FACE[band], sides = SIDE[band], corner = CORNER[band];
+  for (let x = 0; x < W; x++) {
+    const camX = 2 * (x + .5) / W - 1, rx = dirX + plX * camX, ry = dirY + plY * camX;
+    let mx = Math.floor(player.x), my = Math.floor(player.y);
+    const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry), sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
+    let sdx = (rx < 0 ? player.x - mx : mx + 1 - player.x) * ddx, sdy = (ry < 0 ? player.y - my : my + 1 - player.y) * ddy, side = 0;
+    for (let guard = 0; guard < 400; guard++) {
+      if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
+      if (mx < 0 || my < 0 || mx >= N || my >= N || grid[my * N + mx]) break;
+    }
+    dist[x] = Math.max(1e-4, side === 0 ? sdx - ddx : sdy - ddy);
+    face[x] = side ? 1e5 + my + (sy < 0 ? 1 : 0) : mx + (sx < 0 ? 1 : 0); sides[x] = side;
+  }
+  // a hairline wherever the face plane changes between neighbouring columns: the wall corners
+  corner.fill(0);
+  for (let x = 1; x < W; x++) if (face[x] !== face[x - 1]) corner[dist[x] < dist[x - 1] ? x : x - 1] = 1;
+}
+
+function render() {
+  if (!W || !maze) return;
+  const half = H / 2, f = (W / 2) / Math.tan(FOV / 2);
+  const dirX = Math.cos(player.a), dirY = Math.sin(player.a);
+  const pl = Math.tan(FOV / 2), plX = -dirY * pl, plY = dirX * pl;
+  const { paper, line, leaf } = C, fog = settings.fog, N = maze.N;
+  /* the bands in view: one floor, or the two a lift is moving between. The
+     lower band fills heights 0 to 1, the slab between floors SLAB more, and
+     the upper band the metre above that. */
+  let bands, h, region;
+  if (ride) {
+    const lo = Math.min(ride.from, ride.to), p = ease(Math.min(1, ride.t / RIDE_TIME));
+    const z0 = ride.from === lo ? .5 : 1.5 + SLAB, z1 = ride.to === lo ? .5 : 1.5 + SLAB;
+    bands = [lo, lo + 1]; h = z0 + (z1 - z0) * p;
+    region = h < 1 ? 0 : h < 1 + SLAB ? 2 : 1;
+  } else { bands = [player.f]; h = .5; region = 0; }
+  bands.forEach((fl, b) => castColumns(fl, b, dirX, dirY, plX, plY));
+  const two = bands.length === 2;
+  const shaftX = Math.floor(player.x), shaftY = Math.floor(player.y);
+  const tr = trail, gx = goalPt[0], gy = goalPt[1];
+
+  for (let x = 0; x < W; x++) {
+    const camX = 2 * (x + .5) / W - 1, rx = dirX + plX * camX, ry = dirY + plY * camX;
+    // how far this column's ray runs before it leaves the lift shaft's square
+    const ex = rx > 0 ? (shaftX + 1 - player.x) / rx : rx < 0 ? (shaftX - player.x) / rx : Infinity;
+    const ey = ry > 0 ? (shaftY + 1 - player.y) / ry : ry < 0 ? (shaftY - player.y) / ry : Infinity;
+    const tExit = Math.min(ex, ey);
+    for (let y = 0; y < H; y++) {
+      const s = (half - (y + .5)) / f; // height gained per unit of distance along the floor
+      let r = region, c = paper;
+      for (let pass = 0; pass < 4; pass++) {
+        if (r === 2) {
+          // inside the slab: through to the next band, or into the side of the shaft
+          const tp = s > 0 ? (1 + SLAB - h) / s : s < 0 ? (1 - h) / s : Infinity;
+          if (tp < tExit) { r = s > 0 ? 1 : 0; continue; }
+          const z = h + s * tExit, px = f / tExit;
+          c = Math.abs(z - 1) * px < 1.2 || Math.abs(z - 1 - SLAB) * px < 1.2 || ((x + y) & 1) ? line : paper;
+          break;
+        }
+        const b = r, base = b === 0 ? 0 : 1 + SLAB, d = D[b][x], fl = bands[b];
+        const tp = s < 0 ? (base - h) / s : s > 0 ? (base + 1 - h) / s : Infinity;
+        if (tp >= d) {
+          // a wall: outlined top and bottom, a hairline at every corner, dithered into the
+          // distance; faces one way carry a faint dot even up close, so two walls meeting
+          // at a corner never read as one
+          const zw = h + s * d, px = f / d, side = SIDE[b][x];
+          const t = Math.max(fog ? Math.min(1, Math.max(0, (d - 1) / 7)) * (side ? 16 : 13) : 0, side ? 2 : 0);
+          c = CORNER[b][x] || Math.abs(zw - base) * px < 1 || Math.abs(zw - base - 1) * px < 1 || BAYER[(y & 3) * 4 + (x & 3)] < t ? line : paper;
+          break;
+        }
+        const wx = player.x + tp * rx, wy = player.y + tp * ry;
+        if (two && ((s > 0 && b === 0) || (s < 0 && b === 1)) && tp < tExit) { r = 2; continue; }
+        const cx = Math.floor(wx), cy = Math.floor(wy), u = wx - cx, v = wy - cy, ci = cy * N + cx;
+        const edge = Math.min(u, v, 1 - u, 1 - v);
+        if (s < 0) {
+          // floor: the shadow grid, the beacon's target, lift pads, the trail
+          c = ((x + y) & 1) ? line : paper;
+          if (fl === goalFloor) { const er = Math.max(Math.abs(wx - gx), Math.abs(wy - gy)); if (er < .45) c = (Math.floor(er * 11) & 1) ? paper : line; }
+          if (maze.up[fl][ci] || maze.down[fl][ci]) {
+            c = edge < .1 ? (edge > .04 ? line : c) : (maze.down[fl][ci] && ((Math.floor((u + v) * 7) & 1) === 0) ? line : paper);
+          }
+          const list = segGrid[fl].get(cy * 4096 + cx);
+          if (list) {
+            const w = Math.max(.045, tp * 1.3 / f);
+            for (let k = 0; k < list.length; k++) {
+              const a = tr[list[k]], bb = tr[list[k] + 1];
+              if (!bb || a[2] !== fl || bb[2] !== fl) continue;
+              const vx = bb[0] - a[0], vy = bb[1] - a[1], ll = vx * vx + vy * vy;
+              let uu = ll ? ((wx - a[0]) * vx + (wy - a[1]) * vy) / ll : 0; uu = uu < 0 ? 0 : uu > 1 ? 1 : uu;
+              const qx = a[0] + uu * vx - wx, qy = a[1] + uu * vy - wy;
+              if (qx * qx + qy * qy < w * w) { c = leaf; break; }
+            }
+          }
+        } else {
+          // ceiling: plain paper, with a hatched hatch wherever a lift goes up through it
+          c = paper;
+          if (maze.up[fl][ci]) c = edge < .1 ? (edge > .04 ? line : paper) : ((Math.floor((u - v) * 7) & 1) === 0 ? line : paper);
+        }
+        break;
+      }
+      px32[y * W + x] = c;
+    }
+  }
+  if (!ride && player.f === goalFloor) drawBeacon(dirX, dirY, plX, plY, f, half);
+  vctx.putImageData(img, 0, 0);
+}
+
+/* the beacon: a diamond standing over the exit, outlined in the line colour,
+   filled with the highlight, clipped column by column against the walls */
+function drawBeacon(dirX, dirY, plX, plY, f, half) {
+  const inv = 1 / (plX * dirY - dirX * plY), wx = goalPt[0] - player.x, wy = goalPt[1] - player.y;
+  const tx = inv * (dirY * wx - dirX * wy), ty = inv * (-plY * wx + plX * wy);
+  if (ty < .7) return; // standing on it: the finish has fired, and up close it would fill the view
+  const cx = W / 2 * (1 + tx / ty), cy = half;
+  const hw = f * .16 / ty, hh = f * .24 / ty, zbuf = D[0];
+  const { line, leaf } = C;
+  for (let x = Math.max(0, Math.floor(cx - hw)); x <= Math.min(W - 1, Math.ceil(cx + hw)); x++) {
+    if (zbuf[x] < ty) continue;
+    const span = hh * (1 - Math.abs(x + .5 - cx) / hw);
+    if (span <= 0) continue;
+    const ya = Math.max(0, Math.round(cy - span)), yb = Math.min(H - 1, Math.round(cy + span));
+    for (let y = ya; y <= yb; y++) {
+      const edge = y - ya < 1.5 || yb - y < 1.5 || Math.abs(Math.abs(x + .5 - cx) - hw) < 1.5;
+      px32[y * W + x] = edge ? line : (((x + y) & 1) && Math.abs(y - cy) > span * .55 ? line : leaf);
+    }
+  }
+}
+
+// ---- map -------------------------------------------------------------------
+/* The map shows only the floor underfoot. Remembering how the others join up
+   is the game on more than one floor. */
+const mctx = mapCanvas.getContext('2d');
+let mk = 4;
+function sizeMap() {
+  if (!maze) return;
+  const room = Math.max(60, Math.min(W || 300, H || 300) * .27);
+  mk = Math.max(2, Math.floor(room / maze.N));
+  mapCanvas.width = mapCanvas.height = maze.N * mk;
+  mapCanvas.style.width = mapCanvas.style.height = maze.N * mk + 'px';
+  drawMap();
+}
+function drawMap() {
+  if (!maze || !C.paperCss) return;
+  const { N } = maze, k = mk, S = N * k, fl = ride ? (ease(Math.min(1, ride.t / RIDE_TIME)) < .5 ? ride.from : ride.to) : player.f;
+  const g = maze.g[fl];
+  floorEl.textContent = maze.floors > 1 ? `FLOOR ${fl + 1}/${maze.floors}` : '';
+  floorEl.hidden = maze.floors < 2;
+  mctx.fillStyle = C.paperCss; mctx.fillRect(0, 0, S, S);
+  // each wall block casts the grid one pixel down and to the right, as a window does
+  mctx.fillStyle = C.shadowCss; mctx.globalAlpha = .7;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y * N + x])
+    for (let py = y * k + 1; py <= y * k + k && py < S; py++) for (let px = x * k + 1; px <= x * k + k && px < S; px++)
+      if ((px + py) & 1) mctx.fillRect(px, py, 1, 1);
+  mctx.globalAlpha = 1; mctx.fillStyle = C.lineCss;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y * N + x]) mctx.fillRect(x * k, y * k, k, k);
+  // lifts: a triangle up, a triangle down, or both
+  for (let i = 0; i < N * N; i++) {
+    const upHere = maze.up[fl][i], downHere = maze.down[fl][i];
+    if (!upHere && !downHere) continue;
+    const x0 = (i % N) * k, y0 = ((i / N) | 0) * k, m = k / 2, r = Math.max(2, k * .36);
+    mctx.strokeStyle = C.lineCss; mctx.lineWidth = 1; mctx.strokeRect(x0 + .5, y0 + .5, k - 1, k - 1);
+    mctx.fillStyle = C.lineCss; mctx.beginPath();
+    if (upHere) { mctx.moveTo(x0 + m, y0 + m - r); mctx.lineTo(x0 + m + r * .8, y0 + m - (downHere ? 0 : -r * .6)); mctx.lineTo(x0 + m - r * .8, y0 + m - (downHere ? 0 : -r * .6)); mctx.closePath(); }
+    if (downHere) { mctx.moveTo(x0 + m, y0 + m + r); mctx.lineTo(x0 + m + r * .8, y0 + m + (upHere ? 0 : -r * .6)); mctx.lineTo(x0 + m - r * .8, y0 + m + (upHere ? 0 : -r * .6)); mctx.closePath(); }
+    mctx.fill();
+  }
+  if (fl === 0) {
+    mctx.strokeStyle = C.lineCss; mctx.lineWidth = 1;
+    mctx.strokeRect(startPt[0] * k - k * .3 + .5, startPt[1] * k - k * .3 + .5, Math.round(k * .6), Math.round(k * .6));
+  }
+  const strokeOnFloor = pts => {
+    mctx.beginPath(); let pen = false;
+    for (const p of pts) { if (p[2] !== fl) { pen = false; continue; } mctx[pen ? 'lineTo' : 'moveTo'](p[0] * k, p[1] * k); pen = true; }
+    mctx.stroke();
+  };
+  if (showSolution) { mctx.save(); mctx.strokeStyle = C.lineCss; mctx.lineWidth = 1; mctx.setLineDash([2, 2]); strokeOnFloor(solution); mctx.restore(); }
+  mctx.strokeStyle = C.leafCss; mctx.lineWidth = Math.max(1.5, k * .4); mctx.lineJoin = mctx.lineCap = 'round';
+  strokeOnFloor(state === 'done' ? trail : [...trail, [player.x, player.y, player.f]]);
+  if (fl === goalFloor) {
+    const bx = goalPt[0] * k, by = goalPt[1] * k, br = Math.max(3, k * .6);
+    mctx.fillStyle = C.leafCss; mctx.strokeStyle = C.lineCss; mctx.lineWidth = 1;
+    mctx.beginPath(); mctx.moveTo(bx, by - br); mctx.lineTo(bx + br * .7, by); mctx.lineTo(bx, by + br); mctx.lineTo(bx - br * .7, by); mctx.closePath(); mctx.fill(); mctx.stroke();
+  }
+  // the player, an arrow pointing the way the view faces
+  const s = Math.max(3.5, k * .9);
+  mctx.save(); mctx.translate(player.x * k, player.y * k); mctx.rotate(player.a); mctx.fillStyle = C.lineCss;
+  mctx.beginPath(); mctx.moveTo(s, 0); mctx.lineTo(-s * .7, -s * .7); mctx.lineTo(-s * .3, 0); mctx.lineTo(-s * .7, s * .7); mctx.closePath(); mctx.fill(); mctx.restore();
+}
+
+// ---- loop ------------------------------------------------------------------
+let lastT = 0, drag = null, mapTick = 0;
+function frame(t) {
+  const dt = Math.min(.05, lastT ? (t - lastT) / 1000 : 0); lastT = t;
+  sizeView();
+  if (!modal.classList.contains('open')) step(dt);
+  if (dirty) { render(); dirty = false; if (++mapTick % 2 === 0 || state === 'done' || ride) drawMap(); updateHud(); updateLiftPrompt(); }
+  requestAnimationFrame(frame);
+}
+function step(dt) {
+  let fwd = 0, turn = 0;
+  if (keys.has('w') || keys.has('arrowup')) fwd += 1;
+  if (keys.has('s') || keys.has('arrowdown')) fwd -= 1;
+  if (keys.has('arrowleft') || keys.has('a')) turn -= 1;
+  if (keys.has('arrowright') || keys.has('d')) turn += 1;
+  if (drag?.touch) { turn += drag.jx; fwd += drag.jy; }
+  const speed = keys.has('shift') ? WALK * .45 : WALK;
+  if (turn) { player.a += turn * TURN * dt; invalidate(); }
+  if (ride) {
+    // look round while the lift moves; the walls go past, the floors swap over
+    ride.t += dt; invalidate();
+    if (ride.t >= RIDE_TIME) endRide();
+  } else if (fwd) {
+    const vx = Math.cos(player.a) * fwd * speed * dt, vy = Math.sin(player.a) * fwd * speed * dt;
+    const ox = player.x, oy = player.y;
+    moveBy(vx, vy);
+    if (player.x !== ox || player.y !== oy) {
+      if (state === 'ready') { state = 'walking'; card.hidden = true; }
+      if (state === 'walking') addTrailPoint(false);
+      invalidate();
+    }
+  }
+  if (state === 'walking') {
+    elapsed += dt; timeEl.textContent = elapsed.toFixed(1);
+    if (!ride && player.f === goalFloor && Math.hypot(player.x - goalPt[0], player.y - goalPt[1]) < FINISH_R) finish();
+  }
+}
+
+function finish() {
+  addTrailPoint(true);
+  state = 'done'; keys.clear(); drag = null;
+  const key = `${settings.size}:${maze.floors}:${seed}`, prior = best[key];
+  const isBest = prior == null || lineLen < prior.line - 1e-6;
+  if (isBest) { best[key] = { line: +lineLen.toFixed(3), par: +par.toFixed(3), time: +elapsed.toFixed(1) }; saveBest(); }
+  showSolution = true; invalidate(); drawMap(); updateMenuChecks();
+  const eff = Math.min(100, par / lineLen * 100);
+  openDialog(isBest && prior ? 'New best line!' : 'Out of the maze', `
+    <table class="maze-stats">
+      <tr><th>Your line</th><td>${lineLen.toFixed(2)} m</td></tr>
+      <tr><th>Shortest possible</th><td>${par.toFixed(2)} m</td></tr>
+      ${maze.floors > 1 ? `<tr><th>Lift rides</th><td>${rides}</td></tr>` : ''}
+      <tr><th>Time</th><td>${elapsed.toFixed(1)} s</td></tr>
+      ${prior && !isBest ? `<tr><th>Best on this maze</th><td>${prior.line.toFixed(2)} m</td></tr>` : ''}
+      <tr class="score"><th>Efficiency</th><td>${eff.toFixed(1)}%</td></tr>
+    </table>
+    <p class="app-status">The map now shows the shortest line, dashed, beside yours${maze.floors > 1 ? ' — ride the lifts to see it on the other floors' : ''}.</p>
+    <div class="maze-dialog-actions"><button class="btn ghost" data-act="look">Look around</button><button class="btn ghost" data-act="retry">Try again</button><button class="btn primary" data-act="new">New maze</button></div>`, body => {
+      body.querySelector('[data-act="look"]').addEventListener('click', closeDialog);
+      body.querySelector('[data-act="retry"]').addEventListener('click', restart);
+      body.querySelector('[data-act="new"]').addEventListener('click', () => newMaze());
+    });
+}
+
+// ---- input -----------------------------------------------------------------
+const keyTarget = appRoot === document ? window : appRoot;
+const GAME_KEYS = new Set(['w', 'a', 's', 'd', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+keyTarget.addEventListener('keydown', event => {
+  if (event.target.closest?.('input, textarea')) return;
+  const k = event.key.toLowerCase();
+  if (modal.classList.contains('open')) { if (k === 'escape') closeDialog(); return; }
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (GAME_KEYS.has(k)) { keys.add(k); event.preventDefault(); }
+  else if (k === ' ') { if (!event.repeat) useLift(); event.preventDefault(); }
+  else if (k === 'n' || k === 'f2') { newMaze(); event.preventDefault(); }
+  else if (k === 'r') { restart(); event.preventDefault(); }
+  else if (k === 'm') toggle('map');
+  else if (k === 'l' && state === 'done') toggle('solution');
+});
+keyTarget.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
+liftEl.addEventListener('click', event => { if (event.target.closest('[data-lift]')) { useLift(); view.focus({ preventScroll: true }); } });
+
+/* A mouse drag looks round directly. A finger is a joystick instead — how far
+   it has moved from where it landed sets the turn and the walk — since a phone
+   has no keys to walk with. */
+view.addEventListener('pointerdown', event => {
+  view.focus({ preventScroll: true });
+  if (event.button > 0) return;
+  view.setPointerCapture(event.pointerId);
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, touch: event.pointerType !== 'mouse', jx: 0, jy: 0 };
+});
+view.addEventListener('pointermove', event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  if (drag.touch) {
+    const clamp = v => Math.max(-1, Math.min(1, v));
+    drag.jx = clamp((event.clientX - drag.x) / 70); drag.jy = clamp((drag.y - event.clientY) / 70);
+    if (Math.abs(drag.jx) < .12) drag.jx = 0; if (Math.abs(drag.jy) < .12) drag.jy = 0;
+  } else {
+    player.a += (event.clientX - drag.x) * .006; drag.x = event.clientX; invalidate();
+  }
+});
+const endDrag = event => { if (drag?.id === event.pointerId) drag = null; };
+view.addEventListener('pointerup', endDrag);
+view.addEventListener('pointercancel', endDrag);
+
+// ---- menus and dialogs -------------------------------------------------------
+function closeDialog() { modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); dialogBody.innerHTML = ''; view.focus({ preventScroll: true }); }
+function openDialog(title, html, setup) {
+  keys.clear();
+  dialogTitle.textContent = title; dialogBody.innerHTML = html;
+  modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false');
+  if (setup) setup(dialogBody);
+  (dialogBody.querySelector('input, .btn.primary, button') || $('[data-dialog-close]')).focus();
+}
+$('[data-dialog-close]').addEventListener('click', closeDialog);
+modal.addEventListener('pointerdown', event => { if (event.target === modal) closeDialog(); });
+
+function numberDialog() {
+  openDialog('Maze Number', `
+    <p>Every maze has a number. Give a friend the size and the number and they walk the very same one.</p>
+    <label>Number <input name="seed" type="number" min="1" max="99999" value="${seed}"></label>
+    <div class="maze-dialog-actions"><button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-go>Walk it</button></div>`, body => {
+      const input = body.querySelector('input'), go = () => {
+        const n = Math.max(1, Math.min(99999, Math.round(Number(input.value)) || seed)); closeDialog(); newMaze(n);
+      };
+      body.querySelector('[data-cancel]').addEventListener('click', closeDialog);
+      body.querySelector('[data-go]').addEventListener('click', go);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+      input.select();
+    });
+}
+function bestDialog() {
+  const rows = Object.entries(best).sort((a, b) => (b[1].par / b[1].line) - (a[1].par / a[1].line)).slice(0, 12)
+    .map(([k, v]) => {
+      const [size, floors, n] = k.split(':');
+      return `<tr><th>${SIZES[size]?.label || size}${floors > 1 ? ' ×' + floors : ''} No. ${n}</th><td>${v.line.toFixed(2)} m · ${Math.min(100, v.par / v.line * 100).toFixed(1)}%</td></tr>`;
+    }).join('');
+  openDialog('Best Lines', `${rows ? `<table class="maze-stats">${rows}</table>` : '<p>No mazes finished yet.</p>'}
+    <div class="maze-dialog-actions"><button class="btn ghost" data-reset>Forget them</button><button class="btn primary" data-ok>OK</button></div>`, body => {
+      body.querySelector('[data-ok]').addEventListener('click', closeDialog);
+      body.querySelector('[data-reset]').addEventListener('click', () => { best = {}; saveBest(); bestDialog(); });
+    });
+}
+function helpDialog() {
+  openDialog('How to Play', `<p>Walk from the start to the <b>beacon</b>. A line in the highlight colour follows you everywhere you go, and its length is your score: the shortest line wins, not the fastest time.</p>
+    <p>Hug the inside of every bend, cut corners as close as the walls allow, and don't wander into dead ends.</p>
+    <p><b>Floors.</b> Small mazes have two floors, medium three and large five (turn off Game &rarr; Floors &amp; Lifts for a flat maze). The beacon is always on the top floor. Lifts are the bordered pads on the floor: stand on one and press <b>Space</b> (or the button that appears) to ride it. Each lift goes one way — a hatched ceiling means up, a hatched pad means down, and the map marks them ▲ and ▼. Each ride adds a metre to your line. The map only shows the floor you are on, so you will have to remember the rest.</p>
+    <p><b>Keys:</b> W/S or &uarr;/&darr; walk, A/D or &larr;/&rarr; turn, Shift walks slowly for careful corners. Drag the view to look round; on a touch screen, drag from where your finger lands to walk and turn. R tries again, N starts a new maze, M hides the map.</p>
+    <div class="maze-dialog-actions"><button class="btn primary" data-ok>Got it</button></div>`, body => body.querySelector('[data-ok]').addEventListener('click', closeDialog));
+}
+function aboutDialog() {
+  openDialog('About ClackMaze', `<p><b>ClackMaze</b></p><p>A first-person maze for ClackOS, drawn a pixel at a time in the system palette, with the desktop's own checked drop shadow for a floor.</p>
+    <div class="maze-dialog-actions"><button class="btn primary" data-ok>OK</button></div>`, body => body.querySelector('[data-ok]').addEventListener('click', closeDialog));
+}
+function toggle(name) {
+  if (name === 'solution') { if (state !== 'done') return; showSolution = !showSolution; drawMap(); }
+  else { settings[name] = !settings[name]; saveSettings(); }
+  if (name === 'map') mapWrap.hidden = !settings.map;
+  if (name === 'lifts') newMaze();
+  invalidate(); updateMenuChecks();
+}
+
+const rms = appRoot.querySelectorAll('.rm');
+const closeMenus = () => rms.forEach(menu => menu.classList.remove('open'));
+function updateMenuChecks() {
+  appRoot.querySelectorAll('[data-size]').forEach(b => { b.querySelector('.menu-check').textContent = settings.size === b.dataset.size ? '✓' : ''; });
+  $('[data-toggle="lifts"] .menu-check').textContent = settings.lifts ? '✓' : '';
+  $('[data-toggle="map"] .menu-check').textContent = settings.map ? '✓' : '';
+  $('[data-toggle="fog"] .menu-check').textContent = settings.fog ? '✓' : '';
+  const sol = $('[data-toggle="solution"]');
+  sol.disabled = state !== 'done'; sol.querySelector('.menu-check').textContent = showSolution ? '✓' : '';
+}
+rms.forEach(menu => menu.querySelector(':scope > button').addEventListener('click', event => {
+  event.stopPropagation(); const open = menu.classList.contains('open'); closeMenus();
+  if (!open) { updateMenuChecks(); menu.classList.add('open'); }
+}));
+$('.rm-bar').addEventListener('click', event => {
+  const b = event.target.closest('[data-cmd], [data-size], [data-toggle]');
+  if (!b || b.disabled) return;
+  closeMenus();
+  if (b.dataset.size) { settings.size = b.dataset.size; saveSettings(); newMaze(); }
+  else if (b.dataset.toggle) toggle(b.dataset.toggle);
+  else ({ new: () => newMaze(), retry: restart, number: numberDialog, best: bestDialog, help: helpDialog, about: aboutDialog })[b.dataset.cmd]?.();
+});
+appRoot.addEventListener('click', closeMenus);
+
+window.addEventListener('clackos-themechange', readPalette);
+mapWrap.hidden = !settings.map;
+newMaze();
+readPalette();
+updateMenuChecks();
+requestAnimationFrame(frame);
+view.focus({ preventScroll: true });
+})();
+</script>
+</body>
+</html>
