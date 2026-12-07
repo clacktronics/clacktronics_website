@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Maze swatches</title>
+<link rel="stylesheet" href="../../assets/css/fonts.css">
+<style>
+body { margin: 0; padding: 34px 40px 50px; font: 12.5px 'IBM Plex Mono', monospace; background: #fff; color: #000; }
+h1 { font-size: 15px; margin: 0 0 4px; letter-spacing: .04em; }
+p.sub { margin: 0 0 26px; color: #444; }
+.row { display: flex; gap: 38px; flex-wrap: wrap; margin-bottom: 34px; }
+.row > div { width: 340px; }
+.win { position: relative; padding: 2px; border-radius: 10px; }
+.win::before { content: ''; position: absolute; inset: 0; z-index: -2; transform: translate(8px, 8px); border-radius: 10px;
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--shadow) 40%, transparent) 0 25%, transparent 0 50%); background-size: 2px 2px; }
+.win::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--paper); border-radius: 9px; }
+.tb { background: var(--ink); color: var(--menu-text); margin: -2px -2px 0; padding: 9px 14px 7px; border-radius: 10px 10px 0 0;
+  display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.tb i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--menu-text); box-sizing: border-box; }
+.tb i:first-child { background: var(--leaf); border-color: var(--leaf); }
+.tb span { margin: 0 auto; transform: translateX(-20px); }
+.frame { border: 2px solid var(--ink); border-top: 0; border-radius: 0 0 10px 10px; overflow: hidden; position: relative; }
+canvas.view { display: block; width: 336px; height: 336px; image-rendering: pixelated; }
+.map { position: absolute; top: 10px; right: 10px; }
+.map::before { content: ''; position: absolute; inset: 0; transform: translate(4px, 4px); z-index: 0;
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--shadow) 55%, transparent) 0 25%, transparent 0 50%); background-size: 2px 2px; }
+.map canvas { position: relative; display: block; border: 1.5px solid var(--strong-text); image-rendering: pixelated; background: var(--paper); }
+.hud { position: absolute; left: 10px; bottom: 9px; font-size: 11px; font-weight: 600; padding: 3px 7px; background: var(--paper);
+  border: 1.5px solid var(--strong-text); color: var(--strong-text); letter-spacing: .06em; }
+.hud b { color: var(--leaf-deep); }
+.lbl { margin-top: 16px; font-size: 11.5px; line-height: 1.55; }
+.lbl strong { display: block; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+.chips { display: flex; gap: 0; margin-top: 8px; }
+.chips div { width: 26px; height: 14px; border: 1px solid #000; margin-right: -1px; }
+</style>
+</head>
+<body>
+<h1>CLACKMAZE — aesthetic swatches</h1>
+<p class="sub">Same frame of the same maze, four ways of drawing it. Monochrome theme on top; style B under three other themes to show it following the palette.</p>
+<div class="row" id="row1"></div>
+<div class="row" id="row2"></div>
+<script>
+const THEMES = {
+  monochrome: { ink:'#000000', paper:'#ffffff', shadow:'#000000', strong:'#000000', leaf:'#00ffcc', leafDeep:'#000000', menuText:'#ffffff' },
+  clackos:   { ink:'#09140d', paper:'#f8f2dd', shadow:'#09140d', strong:'#09140d', leaf:'#4fae7d', leafDeep:'#276b47', menuText:'#f5efdb' },
+  midnight:  { ink:'#0b1020', paper:'#171d30', shadow:'#050812', strong:'#f2f6ff', leaf:'#65d6ad', leafDeep:'#2f9f82', menuText:'#f2f6ff' },
+  blood:     null,
+};
+const STYLES = {
+  A: ['Plate', 'Paper walls with hairline edges; the floor is the shadow grid itself, thinning to paper with distance.'],
+  B: ['Cast shadow', 'Walls throw the OS drop shadow — the 2px grid — onto the floor, down and to the right, exactly like a window does. Side faces are gridded.'],
+  C: ['Dither fog', 'Ordered dither by distance: near walls are paper, far walls sink into ink. Floor on the grid.'],
+  D: ['Negative', 'Ink world, paper linework, grid as the lit faces. The highlight trail glows hardest here.'],
+};
+
+// ---- a small deterministic maze -------------------------------------------
+function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
+function makeMaze(cw, ch, seed) {
+  const W = cw * 2 + 1, H = ch * 2 + 1, g = Array.from({ length: H }, () => new Uint8Array(W).fill(1));
+  const r = rng(seed), st = [[0, 0]]; g[1][1] = 0;
+  const seen = new Set(['0,0']);
+  while (st.length) {
+    const [x, y] = st[st.length - 1];
+    const n = [[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy]) => [x+dx, y+dy, dx, dy]).filter(([nx,ny]) => nx>=0&&ny>=0&&nx<cw&&ny<ch&&!seen.has(nx+','+ny));
+    if (!n.length) { st.pop(); continue; }
+    const [nx, ny, dx, dy] = n[Math.floor(r() * n.length)];
+    g[y*2+1+dy][x*2+1+dx] = 0; g[ny*2+1][nx*2+1] = 0; seen.add(nx+','+ny); st.push([nx, ny]);
+  }
+  return g;
+}
+function bfs(g, a, b) {
+  const H = g.length, W = g[0].length, prev = new Map(), q = [a]; prev.set(a+'', null);
+  while (q.length) { const c = q.shift(); if (c[0]===b[0]&&c[1]===b[1]) break;
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { const n=[c[0]+dx,c[1]+dy]; if (!g[n[1]][n[0]] && !prev.has(n+'')) { prev.set(n+'', c); q.push(n); } } }
+  const out = []; for (let c = b; c; c = prev.get(c+'')) out.unshift(c); return out;
+}
+const maze = makeMaze(8, 8, 7);
+const N = maze.length;
+const START = [1, 1], EXIT = [N - 2, N - 2];
+// a trail: walk the solution a way, with a wobble so it reads as a hand-walked line
+const sol = bfs(maze, START, EXIT);
+// find the longest straight run of the solution, walk past it, then turn round
+// and look back down it — so the trail runs away from the viewer along the floor
+let best = [0, 0];
+for (let i = 1, st = 0; i < sol.length; i++) {
+  const d = [sol[i][0] - sol[i-1][0], sol[i][1] - sol[i-1][1]];
+  if (i > 1 && (d[0] !== sol[i-1][0] - sol[i-2][0] || d[1] !== sol[i-1][1] - sol[i-2][1])) st = i - 1;
+  if (i - st > best[1] - best[0]) best = [st, i];
+}
+const walked = sol.slice(0, best[1] + 1);
+const trail = walked.map(([x, y], i) => [x + .5 + Math.sin(i * 1.7) * .1, y + .5 + Math.cos(i * 1.3) * .1]);
+const endC = sol[best[1]], prevC = sol[best[1] - 1];
+const cam = { a: Math.atan2(prevC[1] - endC[1], prevC[0] - endC[0]) + 0.18 };
+cam.x = endC[0] + .5 - Math.cos(cam.a) * .38; cam.y = endC[1] + .5 - Math.sin(cam.a) * .38;
+trail.push([endC[0] + .5 + Math.cos(cam.a) * .1, endC[1] + .5 + Math.sin(cam.a) * .1]);
+
+const hex = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
+const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+
+function render(canvas, style, th) {
+  const S = canvas.width, ctx = canvas.getContext('2d'), img = ctx.createImageData(S, S), d = img.data;
+  const C = { paper: hex(th.paper), line: hex(th.strong), shadow: hex(th.shadow), leaf: hex(th.leaf) };
+  const neg = style === 'D';
+  const bg = neg ? C.shadow : C.paper, fg = neg ? C.paper : C.line;
+  const put = (i, c) => { d[i] = c[0]; d[i+1] = c[1]; d[i+2] = c[2]; d[i+3] = 255; };
+  const dirX = Math.cos(cam.a), dirY = Math.sin(cam.a), pl = Math.tan(Math.PI * 70 / 360), plX = -dirY * pl, plY = dirX * pl;
+  const zbuf = new Float32Array(S), half = S / 2, face = new Float64Array(S), tops = new Int32Array(S), bots = new Int32Array(S);
+  const wall = (x, y) => x < 0 || y < 0 || x >= N || y >= N || maze[y][x] === 1;
+  for (let x = 0; x < S; x++) {
+    const camX = 2 * (x + .5) / S - 1, rx = dirX + plX * camX, ry = dirY + plY * camX;
+    let mx = Math.floor(cam.x), my = Math.floor(cam.y);
+    const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry), sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
+    let sdx = (rx < 0 ? cam.x - mx : mx + 1 - cam.x) * ddx, sdy = (ry < 0 ? cam.y - my : my + 1 - cam.y) * ddy, side = 0;
+    while (true) { if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; } if (wall(mx, my)) break; }
+    const dist = side === 0 ? sdx - ddx : sdy - ddy; zbuf[x] = dist;
+    let wx = side === 0 ? cam.y + dist * ry : cam.x + dist * rx; wx -= Math.floor(wx);
+    const lh = S / dist, top = Math.floor(half - lh / 2), bot = Math.floor(half + lh / 2);
+    face[x] = side ? 1e4 + my + (sy < 0 ? 1 : 0) : mx + (sx < 0 ? 1 : 0);
+    tops[x] = top; bots[x] = bot;
+    const corner = false;
+    for (let y = 0; y < S; y++) {
+      const i = (y * S + x) * 4, chk = (x + y) & 1;
+      if (y >= top && y <= bot) {
+        const outline = y === top || y === bot || y === top + 1 && lh > 200 || corner;
+        let ink;
+        if (style === 'A') ink = outline || (side === 1 && chk && false);
+        else if (style === 'B') ink = outline || (side === 1 && chk);
+        else if (style === 'C') { const t = Math.min(1, Math.max(0, (dist - 1) / 6)) * (side ? 1 : .8); ink = outline || BAYER[(y & 3) * 4 + (x & 3)] < t * 16; }
+        else ink = outline || (side === 0 && chk);
+        put(i, ink ? fg : bg);
+      } else if (y > bot) {
+        const p = y - half, rd = half / p;
+        const fx2 = cam.x + rd * rx, fy2 = cam.y + rd * ry, cx = Math.floor(fx2), cy = Math.floor(fy2), u = fx2 - cx, v = fy2 - cy;
+        let ink = false;
+        if (style === 'A' || style === 'C') { ink = chk && (style === 'C' || BAYER[(y & 3) * 4 + (x & 3)] < Math.max(0, 1 - rd / 7) * 16); }
+        else if (style === 'B' || style === 'D') {
+          const s = .32, sh = (wall(cx - 1, cy) && u < s) || (wall(cx, cy - 1) && v < s) || (wall(cx - 1, cy - 1) && u < s && v < s);
+          ink = sh && chk;
+          if (style === 'D' && !sh) ink = false;
+        }
+        if (cx === EXIT[0] && cy === EXIT[1]) { const r = Math.max(Math.abs(u - .5), Math.abs(v - .5)); ink = (Math.floor(r * 10) & 1) === 0 ? true : ink && false; }
+        put(i, ink ? fg : bg);
+      } else {
+        const ink = style === 'D' ? false : false;
+        put(i, ink ? fg : bg);
+      }
+    }
+  }
+  // a wall corner is wherever the face plane changes between neighbouring columns
+  for (let x = 1; x < S; x++) if (face[x] !== face[x - 1]) {
+    const c = zbuf[x] < zbuf[x - 1] ? x : x - 1;
+    for (let y = Math.max(0, tops[c]); y <= Math.min(S - 1, bots[c]); y++) put((y * S + c) * 4, fg);
+  }
+  ctx.putImageData(img, 0, 0);
+  // the trail, projected onto the floor and depth-tested per column
+  const inv = 1 / (plX * dirY - dirX * plY);
+  ctx.fillStyle = th.leaf;
+  for (let k = 0; k < trail.length - 1; k++) {
+    const [ax, ay] = trail[k], [bx, by] = trail[k + 1], len = Math.hypot(bx - ax, by - ay), n = Math.ceil(len / .02);
+    for (let j = 0; j <= n; j++) {
+      const wx = ax + (bx - ax) * j / n - cam.x, wy = ay + (by - ay) * j / n - cam.y;
+      const tx = inv * (dirY * wx - dirX * wy), ty = inv * (-plY * wx + plX * wy);
+      if (ty < .15) continue;
+      const sx = Math.round(half * (1 + tx / ty)), sy = half + half / ty;
+      if (sx < 0 || sx >= S || zbuf[sx] < ty) continue;
+      const w = Math.max(1, .07 * S / ty);
+      ctx.fillRect(sx - w / 2, sy - w * .22, w, w * .44);
+    }
+  }
+}
+
+function renderMap(canvas, th) {
+  const k = canvas.width / N, ctx = canvas.getContext('2d');
+  ctx.fillStyle = th.paper; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // the grid shadow, one px down-right of every wall block
+  ctx.fillStyle = th.shadow;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (maze[y][x]) {
+    for (let py = Math.round(y * k) + 1; py < Math.round((y + 1) * k) + 2; py++) for (let px = Math.round(x * k) + 1; px < Math.round((x + 1) * k) + 2; px++)
+      if ((px + py) & 1) ctx.fillRect(px, py, 1, 1);
+  }
+  ctx.fillStyle = th.strong;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (maze[y][x]) ctx.fillRect(Math.round(x * k), Math.round(y * k), Math.round((x + 1) * k) - Math.round(x * k), Math.round((y + 1) * k) - Math.round(y * k));
+  // exit target
+  ctx.strokeStyle = th.strong; ctx.lineWidth = 1;
+  ctx.strokeRect(EXIT[0] * k + 1.5, EXIT[1] * k + 1.5, k - 3, k - 3);
+  ctx.fillStyle = th.strong; ctx.fillRect(EXIT[0] * k + k / 2 - 1, EXIT[1] * k + k / 2 - 1, 2, 2);
+  ctx.strokeStyle = th.leaf; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.beginPath(); trail.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x * k, y * k)); ctx.stroke();
+  ctx.save(); ctx.translate(cam.x * k, cam.y * k); ctx.rotate(cam.a); ctx.fillStyle = th.strong;
+  ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(-3, -3); ctx.lineTo(-1.5, 0); ctx.lineTo(-3, 3); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+function panel(row, style, themeName, th) {
+  const w = document.createElement('div');
+  w.style.cssText = `--ink:${th.ink};--paper:${th.paper};--shadow:${th.shadow};--strong-text:${th.strong};--leaf:${th.leaf};--leaf-deep:${th.leafDeep};--menu-text:${th.menuText}`;
+  w.innerHTML = `<div class="win"><div class="tb"><i></i><i></i><i></i><span>ClackMaze</span></div><div class="frame">
+    <canvas class="view" width="336" height="336"></canvas>
+    <div class="map"><canvas width="85" height="85" style="width:85px;height:85px"></canvas></div>
+    <div class="hud">LINE <b>14.2</b> · BEST 22.0</div></div></div>
+    <div class="lbl"><strong>${style} · ${STYLES[style][0]}${themeName !== 'monochrome' ? ' — ' + themeName : ''}</strong>${themeName === 'monochrome' ? STYLES[style][1] : ''}</div>`;
+  row.append(w);
+  render(w.querySelector('canvas.view'), style, th);
+  renderMap(w.querySelector('.map canvas'), th);
+}
+(async () => {
+  const css = await (await fetch('../../assets/themes/blood.css')).text();
+  const v = n => (css.match(new RegExp('--' + n + ':\\s*(#[0-9a-fA-F]{6})')) || [])[1];
+  THEMES.blood = { ink: v('ink'), paper: v('paper'), shadow: v('shadow'), strong: v('strong-text'), leaf: v('leaf'), leafDeep: v('leaf-deep'), menuText: v('menu-text') };
+  for (const s of 'ABCD') panel(document.getElementById('row1'), s, 'monochrome', THEMES.monochrome);
+  for (const t of ['clackos', 'midnight', 'blood']) panel(document.getElementById('row2'), 'B', t, THEMES[t]);
+  document.body.dataset.ready = 1;
+})();
+</script>
+</body>
+</html>
