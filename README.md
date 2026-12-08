@@ -490,8 +490,9 @@ OpenSCAD, Markdown windows, and desktop actions.
   A ride adds a metre per storey to the line. Strip lights run down the middle
   of every passage, each floor wired in zones with one wall switch each (E
   flicks the one ahead); light is kept in a per-floor lightmap that tints the
-  halftone toward the highlight colour near a tube and lays on more dither
-  where the lights are off, and about one tube in twenty flickers. The map
+  halftone toward the highlight colour near a tube, and where the lights are
+  off the dark closes in to solid black a metre or so ahead. About one tube in
+  twenty flickers. The map
   shows only the current floor. Maze numbers are seeds, and best lines are kept
   in `localStorage`.
 - `applications/solitaire.html` — MIT-licensed Klondike with saved games,

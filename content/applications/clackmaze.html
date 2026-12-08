@@ -237,8 +237,10 @@ const DOOR_TIME = 1.1, DWELL = 4, FLOOR_TIME = 1.3, DOOR_H = .74, FRAME = .15, G
 const IND_U0 = .32, IND_U1 = .68, IND_Z0 = .79, IND_Z1 = .96;
 /* Lighting: the light falling on the floor is kept per floor at LT texels a
    square, reaching LIGHT_REACH metres from a tube. DARK is how much halftone an
-   unlit corner gains, in sixteenths of the dither. */
-const LT = 8, LIGHT_REACH = 2.4, FLICKER_ODDS = 1 / 20, DARK = 7;
+   unlit corner gains, in sixteenths of the dither. With the lights off the
+   dark also closes in: past SEE metres the halftone thickens until, GLOOM
+   metres further on, there is nothing to see at all. */
+const LT = 8, LIGHT_REACH = 2.4, FLICKER_ODDS = 1 / 20, DARK = 7, SEE = .45, GLOOM = 1.1;
 const STEP_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // east, south, west, north: the order a switch's wall is named in
 
 const loadJSON = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; } };
@@ -812,6 +814,8 @@ function lightAt(f, wx, wy) {
   return tx < 0 || ty < 0 || tx >= NT || ty >= NT ? 0 : maze.lm[f][ty * NT + tx];
 }
 const darkOf = b => Math.max(0, 1 - b * 3) * DARK;
+/* how much of the dither the dark swallows at this distance, 17 being all of it */
+const gloomOf = (b, dist) => Math.max(0, 1 - b * 3) * Math.min(17, Math.max(0, (dist - SEE) / GLOOM) * 17);
 const tintOf = (b, bay) => C.tint[Math.min(3, (Math.min(1, b) * 3 + bay / 16) | 0)];
 
 function castColumns(dirX, dirY, plX, plY) {
@@ -900,12 +904,14 @@ function render() {
     for (let y = 0; y < H; y++) {
       const s = (half - (y + .5)) / f, bay = BAYER[(y & 3) * 4 + (x & 3)]; // s: height gained per unit along the floor
       const tp = s < 0 ? -h / s : s > 0 ? (1 - h) / s : Infinity;
-      let c;
+      let c, gloom;
       if (ld < d && ld < tp && h + s * ld > DOOR_H) {
+        gloom = gloomOf(lw, ld);
         // the lintel over a gap the doors have opened
         c = lintelPixel(maze.shafts[LS[x] - 1], LU[x], h + s * ld, f / ld, bay < tWall ? line : tintOf(lw, bay));
       } else if (tp >= d) {
         const z = h + s * d, lit = bay < tWall ? line : tintOf(lw, bay);
+        gloom = gloomOf(lw, d);
         if (door) c = doorPixel(maze.shafts[door - 1], DOORU[x], z, px, DOORIN[x], lit, bay, tWall);
         else {
           c = CORNER[x] || Math.abs(z) * px < 1 || Math.abs(z - 1) * px < 1 ? line : lit;
@@ -925,6 +931,7 @@ function render() {
         const cx = Math.floor(wx), cy = Math.floor(wy), u = wx - cx, v = wy - cy, ci = cy * N + cx;
         const edge = Math.min(u, v, 1 - u, 1 - v), b = lightAt(fl, wx, wy);
         const lit = bay < darkOf(b) ? line : tintOf(b, bay);
+        gloom = gloomOf(b, tp);
         if (s < 0) {
           // floor: the shadow grid, the beacon's target, the lift car's bordered floor, the trail
           c = ((x + y) & 1) ? line : lit;
@@ -956,7 +963,8 @@ function render() {
           } else if (cars[ci] && edge > .16) c = (edge - .16) * f / tp < 1 ? line : C.tube;
         }
       }
-      px32[y * W + x] = c;
+      // in an unlit zone everything but the floor at your feet sinks into the dark
+      px32[y * W + x] = bay < gloom ? line : c;
     }
   }
   if (player.f === goalFloor) drawBeacon(dirX, dirY, plX, plY, f, half);
