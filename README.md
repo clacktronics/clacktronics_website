@@ -481,9 +481,19 @@ OpenSCAD, Markdown windows, and desktop actions.
   from start to beacon, drawn behind the player in the highlight colour; par is
   the true shortest walkable line, found over a visibility graph of wall corners
   grown by the player's width. Small, medium and large mazes have two, three and
-  five floors joined by one-way lifts (Space rides one, with an animated climb
-  through the slab); the map shows only the current floor. Maze numbers are
-  seeds, and best lines are kept in `localStorage`.
+  five floors joined by lifts set into the outside walls, each serving a run of
+  floors and every neighbouring pair served by at least two. They run like a
+  building's: Space calls the car (from the landing, or with the doors in reach
+  ahead), the doors slide open and shut on a timer and bounce off a player
+  standing in them, a floor button or number key sends the car off, and a
+  pixel-font indicator over the doors counts the floors with a direction arrow.
+  A ride adds a metre per storey to the line. Strip lights run down the middle
+  of every passage, each floor wired in zones with one wall switch each (E
+  flicks the one ahead); light is kept in a per-floor lightmap that tints the
+  halftone toward the highlight colour near a tube and lays on more dither
+  where the lights are off, and about one tube in twenty flickers. The map
+  shows only the current floor. Maze numbers are seeds, and best lines are kept
+  in `localStorage`.
 - `applications/solitaire.html` — MIT-licensed Klondike with saved games,
   scoring, undo, hints, and auto-complete. Sources and licence are in
   `vendor/solitaire/`.
