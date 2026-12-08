@@ -1264,10 +1264,39 @@ function dissolveFrames(scale = dissolveScale()) {
       image.src = URL.createObjectURL(blob);
       return image;
     });
+    await primeDissolveFrames(frames, cells * DISSOLVE_GRAIN);
     return frames;
   })().catch(() => null);
   dissolveFrameSets.set(scale, made);
   return made;
+}
+
+/* Decoding a frame through an Image is not enough for Firefox: the mask asks
+ * for it again through CSS, and until that request has its own decoded copy
+ * the mask layer contributes nothing and the window is gone. The first close
+ * after a page load blinked on and off for exactly that reason — every frame
+ * was new to CSS — while every later close was clean.
+ *
+ * So the frames are put through CSS once, as soon as they exist, as the mask
+ * layers of a one-pixel element at the tile size the dissolve uses. It stays
+ * on the page, all but transparent, so the browser keeps those decoded
+ * copies rather than letting them go between closes. Two animation frames
+ * are long enough for it to have been painted. */
+function primeDissolveFrames(frames, tile) {
+  const primer = document.createElement('div');
+  primer.className = 'dissolve-primer';
+  primer.setAttribute('aria-hidden', 'true');
+  primer.style.cssText = 'position: fixed; left: 0; top: 0; width: 1px; height: 1px;' +
+    'opacity: 0.01; pointer-events: none; z-index: -1; background: #000;';
+  const images = frames.map(image => `url("${image.src}")`).join(', ');
+  for (const property of ['mask', 'webkitMask']) {
+    primer.style[property + 'Image'] = images;
+    primer.style[property + 'Size'] = `${tile}px ${tile}px`;
+    primer.style[property + 'Repeat'] = 'repeat';
+  }
+  document.body.append(primer);
+  return new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
 /* Brought back into memory for a close that is about to use them. decode()

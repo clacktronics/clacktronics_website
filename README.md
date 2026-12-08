@@ -158,8 +158,9 @@ ones. Open, close, minimise, restore, and maximise use retro transitions that
 are disabled by `prefers-reduced-motion` and on unsupported browsers.
 Closing dissolves the window in 2 px blocks through a CSS mask of noise.
 The mask's frames are made once, while the desktop is idle after boot, and
-kept decoded, so a close only swaps between images the browser already
-holds. Encoding a frame per step was too slow on large windows, and Firefox
+kept decoded (through CSS too, by a one-pixel, all but transparent primer
+element, which is what Firefox needs), so a close only swaps between images
+the browser already holds. Encoding a frame per step was too slow on large windows, and Firefox
 dropped the window entirely whenever a fresh frame had not decoded in time.
 
 ### Blog posts
