@@ -1050,16 +1050,15 @@ async function navigateWindow(rec, id) {
  * the same desktop with the movement left out.
  */
 
-/* The dissolve works at the finest grain the screen has — one noise pixel per
- * device pixel — so a mask the size of the window is far too expensive to
- * encode: a full-window PNG costs 20-60ms. The noise is a tile of this many
- * pixels repeated across the window instead. At single-pixel grain the repeat
- * is not something the eye picks up in four hundred milliseconds.
- *
- * The tile is this size in device pixels, not CSS pixels: it is drawn smaller
- * on a dense display rather than larger, so the grain stays one noise pixel
- * per device pixel and the tile is the same image on every screen. */
-const DISSOLVE_TILE = 256;
+/* The dissolve's grain is a square block this many CSS pixels across: coarse
+ * enough to read as a deliberate pixel dissolve rather than a shimmer, and to
+ * give each frame far less detail to encode, decode and paint than one noise
+ * pixel per device pixel did. A mask the size of the window would still be
+ * far too expensive to encode — a full-window PNG costs 20-60ms — so the
+ * noise is a tile of DISSOLVE_CELLS blocks square, repeated across the
+ * window. At this grain the repeat is not something the eye picks up in four
+ * hundred milliseconds. */
+const DISSOLVE_GRAIN = 2, DISSOLVE_CELLS = 128;
 /* how many steps clear the window, and how long the whole thing takes */
 const DISSOLVE_STEPS = 20, DISSOLVE_MS = 420;
 /* minimise/restore travel, a new window arriving, a maximise toggle */
@@ -1210,22 +1209,38 @@ function setMask(el, image, layout) {
  * between images the browser already holds. Each close decodes them again
  * before it starts, which costs nothing when they are still in memory and
  * brings them back if the browser has let them go since. */
-let dissolveFrameSet = null;
+const dissolveFrameSets = new Map();
 
-function dissolveFrames() {
-  if (dissolveFrameSet) return dissolveFrameSet;
-  dissolveFrameSet = (async () => {
-    const side = DISSOLVE_TILE, total = side * side;
+/* The blocks are drawn into the frames at the display's own density, so the
+ * mask is laid down at exactly the image's size: nothing is resampled on its
+ * way to the screen, which would soften the blocks' edges into blur. A frame
+ * set is kept per density, for the window dragged to a different monitor. */
+function dissolveScale() {
+  return Math.min(Math.max(Math.round(window.devicePixelRatio || 1), 1), 3);
+}
+
+function dissolveFrames(scale = dissolveScale()) {
+  if (dissolveFrameSets.has(scale)) return dissolveFrameSets.get(scale);
+  const made = (async () => {
+    const cells = DISSOLVE_CELLS, total = cells * cells;
+    const block = DISSOLVE_GRAIN * scale, side = cells * block;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = side;
     const ctx = canvas.getContext('2d');
     if (!ctx || typeof canvas.toBlob !== 'function') return null;
     const noise = ctx.createImageData(side, side);
     /* one 32-bit write per pixel: opaque white to start, so the whole window
-       shows through, and zero — transparent — once a pixel has gone */
+       shows through, and zero — transparent — once a block has gone */
     const mask = new Uint32Array(noise.data.buffer);
     mask.fill(0xffffffff);
-    /* the order the pixels go in — a plain shuffle, which is what the
+    const rubOut = cell => {
+      const x = (cell % cells) * block, y = Math.floor(cell / cells) * block;
+      for (let row = 0; row < block; row++) {
+        const at = (y + row) * side + x;
+        mask.fill(0, at, at + block);
+      }
+    };
+    /* the order the blocks go in — a plain shuffle, which is what the
        pseudo-random dissolves of the era looked like anyway */
     const order = new Uint32Array(total);
     for (let i = 0; i < total; i++) order[i] = i;
@@ -1239,7 +1254,7 @@ function dissolveFrames() {
     let cleared = 0;
     for (let step = 1; step < DISSOLVE_STEPS; step++) {
       const target = Math.round(total * step / DISSOLVE_STEPS);
-      for (; cleared < target; cleared++) mask[order[cleared]] = 0;
+      for (; cleared < target; cleared++) rubOut(order[cleared]);
       ctx.putImageData(noise, 0, 0);
       blobs.push(new Promise(resolve => canvas.toBlob(resolve, 'image/png')));
     }
@@ -1251,7 +1266,8 @@ function dissolveFrames() {
     });
     return frames;
   })().catch(() => null);
-  return dissolveFrameSet;
+  dissolveFrameSets.set(scale, made);
+  return made;
 }
 
 /* Brought back into memory for a close that is about to use them. decode()
@@ -1291,18 +1307,17 @@ function dissolveWindow(rec, done) {
   /* already out of reach of the pointer and the taskbar, so the moment it
      takes to have the frames ready is not something anyone can act in */
   el.classList.add('dissolving');
-  dissolveFrames().then(async frames => {
+  const scale = dissolveScale();
+  dissolveFrames(scale).then(async frames => {
     if (!frames) { el.classList.remove('dissolving'); fade(); return; }
     await decodeDissolveFrames(frames);
     if (!el.isConnected) return;
 
-    /* one noise pixel per device pixel, so nothing is resampled on its way
-     * to the screen: the tile is always the same image, laid down smaller
-     * the denser the display. Every close starts the tile at a different
-     * place, so two windows closed in a row do not leave the same way. */
-    const scale = Math.min(Math.max(Math.round(window.devicePixelRatio || 1), 1), 3);
-    const tile = DISSOLVE_TILE / scale;
-    const offset = () => `${-Math.floor(Math.random() * DISSOLVE_TILE) / scale}px`;
+    /* laid down at the frames' own size in device pixels, so nothing is
+     * resampled. Every close starts the tile at a different block, so two
+     * windows closed in a row do not leave the same way. */
+    const tile = DISSOLVE_CELLS * DISSOLVE_GRAIN;
+    const offset = () => `${-Math.floor(Math.random() * DISSOLVE_CELLS) * DISSOLVE_GRAIN}px`;
     setMask(el, null, { size: `${tile}px ${tile}px`, repeat: 'repeat' });
     for (const property of ['maskPosition', 'webkitMaskPosition']) {
       el.style[property] = `${offset()} ${offset()}`;
