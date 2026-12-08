@@ -1052,16 +1052,13 @@ async function navigateWindow(rec, id) {
 
 /* The dissolve works at the finest grain the screen has — one noise pixel per
  * device pixel — so a mask the size of the window is far too expensive to
- * re-encode on every step: a full-window PNG costs 20-60ms each time. The
- * noise is a tile of this many pixels repeated across the window instead,
- * which encodes in a couple of milliseconds. At single-pixel grain the repeat
+ * encode: a full-window PNG costs 20-60ms. The noise is a tile of this many
+ * pixels repeated across the window instead. At single-pixel grain the repeat
  * is not something the eye picks up in four hundred milliseconds.
  *
  * The tile is this size in device pixels, not CSS pixels: it is drawn smaller
  * on a dense display rather than larger, so the grain stays one noise pixel
- * per device pixel while the encoding costs the same on every screen. A tile
- * scaled up for a retina display costs four times as much to encode, which is
- * more than a step's worth of frame budget on a slower encoder. */
+ * per device pixel and the tile is the same image on every screen. */
 const DISSOLVE_TILE = 256;
 /* how many steps clear the window, and how long the whole thing takes */
 const DISSOLVE_STEPS = 20, DISSOLVE_MS = 420;
@@ -1195,99 +1192,140 @@ function setMask(el, image, layout) {
   }
 }
 
+/* The dissolve's frames, made once and kept for every window that closes.
+ *
+ * They used to be encoded one per step while the window dissolved, and
+ * handed to the mask as data URLs. That works in Chrome and Safari, which
+ * decode a data URL on the spot, but Firefox decodes the images CSS asks for
+ * off the main thread, and a mask layer whose image has not arrived yet
+ * contributes nothing: the window is not half dissolved, it is gone. Waiting
+ * for each frame to decode before showing it only moved the problem — on a
+ * large window, or a busy one, the encode-decode-paint round trip of each
+ * step outlasted the step, so the window jumped through a couple of coarse
+ * frames or blinked out at the deadline.
+ *
+ * Nothing about a frame depends on the window it masks, so the whole
+ * sequence is made in advance — encoded off the main thread with toBlob,
+ * kept as short blob: URLs and decoded — and the dissolve only ever swaps
+ * between images the browser already holds. Each close decodes them again
+ * before it starts, which costs nothing when they are still in memory and
+ * brings them back if the browser has let them go since. */
+let dissolveFrameSet = null;
+
+function dissolveFrames() {
+  if (dissolveFrameSet) return dissolveFrameSet;
+  dissolveFrameSet = (async () => {
+    const side = DISSOLVE_TILE, total = side * side;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = side;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || typeof canvas.toBlob !== 'function') return null;
+    const noise = ctx.createImageData(side, side);
+    /* one 32-bit write per pixel: opaque white to start, so the whole window
+       shows through, and zero — transparent — once a pixel has gone */
+    const mask = new Uint32Array(noise.data.buffer);
+    mask.fill(0xffffffff);
+    /* the order the pixels go in — a plain shuffle, which is what the
+       pseudo-random dissolves of the era looked like anyway */
+    const order = new Uint32Array(total);
+    for (let i = 0; i < total; i++) order[i] = i;
+    for (let i = total - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const swap = order[i]; order[i] = order[j]; order[j] = swap;
+    }
+    /* frame k is the tile with k twentieths of it rubbed out. The last frame,
+       with nothing left, is never drawn: the window is removed instead. */
+    const blobs = [];
+    let cleared = 0;
+    for (let step = 1; step < DISSOLVE_STEPS; step++) {
+      const target = Math.round(total * step / DISSOLVE_STEPS);
+      for (; cleared < target; cleared++) mask[order[cleared]] = 0;
+      ctx.putImageData(noise, 0, 0);
+      blobs.push(new Promise(resolve => canvas.toBlob(resolve, 'image/png')));
+    }
+    const frames = (await Promise.all(blobs)).map(blob => {
+      if (!blob) throw new Error('dissolve frame did not encode');
+      const image = new Image();
+      image.src = URL.createObjectURL(blob);
+      return image;
+    });
+    return frames;
+  })().catch(() => null);
+  return dissolveFrameSet;
+}
+
+/* Brought back into memory for a close that is about to use them. decode()
+ * rejects on a detached document as readily as on a bad image, and either
+ * way the frame is no worse off shown than skipped. */
+function decodeDissolveFrames(frames) {
+  return Promise.all(frames.map(image =>
+    typeof image.decode === 'function' ? image.decode().catch(() => {}) : null));
+}
+
+/* Made while the desktop is idle after boot, so the first window closed
+   does not wait for them */
+function prepareDissolve() {
+  if (!maskSupported()) return;
+  const make = () => { dissolveFrames(); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(make, { timeout: 3000 });
+  else setTimeout(make, 1000);
+}
+
 /* Close: the window leaves the way a 1980s desktop did it, one pixel at a time
  * in a random order. The whole window is masked by a tile of noise that has
  * more of itself rubbed out on each step, so the desktop shows through the
  * holes — chrome, shadow and content together, no matter what is inside. */
 function dissolveWindow(rec, done) {
   const el = rec.el;
-  /* a minimised window has no box to dissolve */
-  const roomToDissolve = el.offsetWidth >= 2 && el.offsetHeight >= 2 &&
-    maskSupported() && !motionOff();
-  const ctx = roomToDissolve ? document.createElement('canvas').getContext('2d') : null;
-  if (!ctx) {
+  const fade = () => {
     /* nothing to dissolve with, or no appetite for movement: the plain fade */
     el.classList.add('fade-out');
     setTimeout(done, motionOff() ? 0 : 160);
+  };
+  /* a minimised window has no box to dissolve */
+  if (el.offsetWidth < 2 || el.offsetHeight < 2 || !maskSupported() || motionOff()) {
+    fade();
     return;
   }
 
-  /* one noise pixel per device pixel, so nothing is resampled on its way to
-   * the screen and the dissolve is as fine as the display can draw: the tile
-   * is always the same image, laid down smaller the denser the display */
-  const scale = Math.min(Math.max(Math.round(window.devicePixelRatio || 1), 1), 3);
-  const side = DISSOLVE_TILE;
-  const tile = side / scale;
-  const total = side * side;
-  const canvas = ctx.canvas;
-  canvas.width = canvas.height = side;
-  const noise = ctx.createImageData(side, side);
-  /* one 32-bit write per pixel: opaque white to start, so the whole window
-     shows through, and zero — transparent — once a pixel has gone */
-  const mask = new Uint32Array(noise.data.buffer);
-  mask.fill(0xffffffff);
-
-  /* the order the pixels go in — a plain shuffle, which is what the
-     pseudo-random dissolves of the era looked like anyway */
-  const order = new Uint32Array(total);
-  for (let i = 0; i < total; i++) order[i] = i;
-  for (let i = total - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const swap = order[i]; order[i] = order[j]; order[j] = swap;
-  }
-
+  /* already out of reach of the pointer and the taskbar, so the moment it
+     takes to have the frames ready is not something anyone can act in */
   el.classList.add('dissolving');
-  setMask(el, null, { size: `${tile}px ${tile}px`, repeat: 'repeat' });
-
-  /* Handing the mask a freshly encoded image is not the end of it: Firefox
-   * decodes the images CSS asks for off the main thread, and a mask layer
-   * whose image has not arrived yet contributes nothing — the window is not
-   * half dissolved, it is gone. Chrome and Safari decode a data URL on the
-   * spot, which is why the same code dissolves there and blinks out here.
-   *
-   * So each step's tile is decoded before it is given to the mask, and the
-   * next one is not encoded until the last has landed: a browser that cannot
-   * keep up takes the window out in fewer, coarser steps instead of losing
-   * the dissolve altogether. `latest` keeps the newest frame's image alive
-   * until it has been painted, and drops any that decode out of order. */
-  let latest = null, waiting = false;
-  const showFrame = () => {
-    ctx.putImageData(noise, 0, 0);
-    const url = canvas.toDataURL();
-    const image = new Image();
-    latest = image;
-    waiting = true;
-    const paint = () => {
-      if (latest !== image) return;
-      waiting = false;
-      if (el.isConnected) setMask(el, `url("${url}")`);
-    };
-    image.src = url;
-    /* decode() rejects on a detached document as readily as on a bad image,
-       and either way the frame is no worse off painted than skipped */
-    if (typeof image.decode === 'function') image.decode().then(paint, paint);
-    else paint();
-  };
-
-  let cleared = 0, step = 0;
-  const start = performance.now();
-  const tick = now => {
+  dissolveFrames().then(async frames => {
+    if (!frames) { el.classList.remove('dissolving'); fade(); return; }
+    await decodeDissolveFrames(frames);
     if (!el.isConnected) return;
-    const elapsed = now - start;
-    const due = Math.min(DISSOLVE_STEPS, Math.ceil(elapsed / (DISSOLVE_MS / DISSOLVE_STEPS)));
-    if (due > step && !waiting) {
-      step = due;
-      const target = Math.round(total * step / DISSOLVE_STEPS);
-      for (; cleared < target; cleared++) mask[order[cleared]] = 0;
-      showFrame();
+
+    /* one noise pixel per device pixel, so nothing is resampled on its way
+     * to the screen: the tile is always the same image, laid down smaller
+     * the denser the display. Every close starts the tile at a different
+     * place, so two windows closed in a row do not leave the same way. */
+    const scale = Math.min(Math.max(Math.round(window.devicePixelRatio || 1), 1), 3);
+    const tile = DISSOLVE_TILE / scale;
+    const offset = () => `${-Math.floor(Math.random() * DISSOLVE_TILE) / scale}px`;
+    setMask(el, null, { size: `${tile}px ${tile}px`, repeat: 'repeat' });
+    for (const property of ['maskPosition', 'webkitMaskPosition']) {
+      el.style[property] = `${offset()} ${offset()}`;
     }
-    /* the last step clears the tile completely, so there is nothing left to
-       see and the window goes; the deadline is there so a browser that never
-       manages to decode a frame still gets the window off the desktop */
-    if ((step >= DISSOLVE_STEPS && !waiting) || elapsed > DISSOLVE_MS * 3) done();
-    else requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+
+    /* Steps follow the clock, not the frames the browser manages to draw:
+       a browser that falls behind skips a step rather than slowing the
+       window's exit, and the window always goes when the time is up. */
+    let shown = 0;
+    const start = performance.now();
+    const tick = now => {
+      if (!el.isConnected) return;
+      const step = Math.min(DISSOLVE_STEPS,
+        Math.floor((now - start) / (DISSOLVE_MS / DISSOLVE_STEPS)) + 1);
+      if (step >= DISSOLVE_STEPS) { done(); return; }
+      if (step !== shown) {
+        shown = step;
+        setMask(el, `url("${frames[step - 1].src}")`);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
 }
 
 function closeWindow(id) {
@@ -2307,6 +2345,7 @@ async function boot() {
    * coming up as much as it is a website, and the pull-down says so without
    * taking a window or moving anything the visitor came for. */
   greetWithEvents();
+  prepareDissolve();
 }
 
 boot().catch(err => console.error('ClackOS failed to boot:', err));
