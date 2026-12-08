@@ -113,19 +113,30 @@
   background: var(--strong-text); color: var(--paper); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; line-height: 1.5;
 }
 .maze-floor[hidden] { display: none; }
-.maze-lift {
+/* The lift prompt outside the doors and the car's floor panel inside share one
+   box; the indicator in it is the same lit digit the doors show above them. */
+.maze-prompt {
   left: 50%; bottom: 58px; translate: -50% 0; --drop: 4px; display: flex; align-items: center; gap: 6px;
   padding: 4px 6px 4px 10px; border: 2px solid var(--strong-text); --box-bg: var(--paper);
-  color: var(--strong-text); font-size: 11px; font-weight: 600; letter-spacing: .1em;
+  color: var(--strong-text); font-size: 11px; font-weight: 600; letter-spacing: .1em; white-space: nowrap;
 }
-.maze-lift button {
+.maze-prompt button {
   all: unset; cursor: pointer; padding: 3px 8px; border: 1.5px solid var(--strong-text); font-size: 11px; letter-spacing: .04em;
-  color: var(--strong-text); background: var(--paper);
+  color: var(--strong-text); background: var(--paper); text-align: center;
 }
-.maze-lift button b { font-size: 9px; }
-.maze-lift button:hover { background: var(--strong-text); color: var(--paper); }
-.maze-lift button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
-.maze-lift[hidden] { display: none; }
+.maze-prompt button[data-floor] { min-width: 1.1em; padding: 3px 6px; font-variant-numeric: tabular-nums; }
+.maze-prompt button.on { background: var(--leaf); }
+.maze-prompt button.here { outline: 1.5px solid var(--strong-text); outline-offset: 1px; }
+.maze-prompt button:disabled { cursor: default; opacity: .35; }
+.maze-prompt button:not(:disabled):hover { background: var(--strong-text); color: var(--paper); }
+.maze-prompt button:focus-visible { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.maze-prompt .ind {
+  min-width: 2.6em; padding: 2px 5px; background: var(--strong-text); color: var(--leaf);
+  font-variant-numeric: tabular-nums; text-align: center; letter-spacing: .08em;
+}
+.maze-prompt .note { color: var(--sage); font-weight: 500; letter-spacing: .04em; }
+.maze-prompt .keys { display: flex; gap: 3px; }
+.maze-prompt[hidden] { display: none; }
 .maze-flash {
   left: 50%; top: 14px; translate: -50% 0; --drop: 4px; padding: 5px 10px; border: 2px solid var(--strong-text);
   --box-bg: var(--paper); color: var(--strong-text); font-size: 11.5px; font-weight: 600; white-space: nowrap;
@@ -178,16 +189,13 @@
       <div><span>TIME</span> <span class="maze-time">0.0</span></div>
     </div>
     <div class="maze-tag grid-shadow"></div>
-    <div class="maze-lift grid-shadow" hidden>
-      <span>LIFT</span>
-      <button data-lift aria-label="Ride the lift"><b class="maze-lift-arrow">&#9650;</b> Space</button>
-    </div>
+    <div class="maze-prompt grid-shadow" hidden></div>
     <div class="maze-flash grid-shadow" hidden></div>
     <div class="maze-card grid-shadow">
       <h2>Walk the shortest line</h2>
       Get to the <b>beacon</b> by the shortest line you can. Your trail follows you round in the highlight colour; cut the corners close.
       <span class="maze-card-lifts">The maze has <b class="maze-card-floors">several</b> floors joined by lifts, and the map only shows the floor you are on, so remember the others.</span>
-      <div class="hint"><kbd>W</kbd><kbd>S</kbd> / <kbd>&uarr;</kbd><kbd>&darr;</kbd> walk &nbsp;·&nbsp; <kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd> turn &nbsp;·&nbsp; drag to look<span class="maze-card-lifts"> &nbsp;·&nbsp; <kbd>Space</kbd> rides a lift</span></div>
+      <div class="hint"><kbd>W</kbd><kbd>S</kbd> / <kbd>&uarr;</kbd><kbd>&darr;</kbd> walk &nbsp;·&nbsp; <kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd> turn &nbsp;·&nbsp; drag to look &nbsp;·&nbsp; <kbd>E</kbd> flicks a light switch<span class="maze-card-lifts"> &nbsp;·&nbsp; <kbd>Space</kbd> calls a lift, <kbd>1</kbd>&ndash;<kbd>5</kbd> pick a floor</span></div>
     </div>
 
     <div class="maze-modal" role="presentation" aria-hidden="true">
@@ -205,7 +213,7 @@ const appRoot = window.ClackOSMountRoot || document.currentScript?.getRootNode()
 const $ = sel => appRoot.querySelector(sel);
 const view = $('.maze-view'), mapWrap = $('.maze-map'), mapCanvas = $('.maze-map canvas'), floorEl = $('.maze-floor');
 const lineEl = $('.maze-line'), parEl = $('.maze-par'), timeEl = $('.maze-time'), tagEl = $('.maze-tag');
-const liftEl = $('.maze-lift'), flashEl = $('.maze-flash');
+const promptEl = $('.maze-prompt'), flashEl = $('.maze-flash');
 const card = $('.maze-card'), modal = $('.maze-modal'), dialogTitle = $('#maze-dialog-title'), dialogBody = $('.maze-dialog-body');
 
 /* Sizes are counted in maze cells; the grid the game walks is twice that plus
@@ -213,14 +221,25 @@ const card = $('.maze-card'), modal = $('.maze-modal'), dialogTitle = $('#maze-d
    as well as wider: each size has its own number of floors, unless Floors &
    Lifts is turned off for a flat maze. One grid square is a
    metre as far as the readout is concerned, and so is one storey: a lift ride
-   adds a metre to the line, in the par as in the player's. */
+   adds a metre to the line for every floor it climbs or drops, in the par as
+   in the player's. */
 const SIZES = { small: { cells: 5, floors: 2, label: 'Small' }, medium: { cells: 7, floors: 3, label: 'Medium' }, large: { cells: 10, floors: 5, label: 'Large' } };
-const SETTINGS_KEY = 'clackmaze-settings-v2', BEST_KEY = 'clackmaze-best-v2';
+const SETTINGS_KEY = 'clackmaze-settings-v2', BEST_KEY = 'clackmaze-best-v3';
 /* The player is a square half this wide. The par line is worked out against
    walls grown by exactly this much, so it is a line a player really can walk —
    brushing every corner, never through one. */
 const R = 0.2, FINISH_R = 0.32, FOV = 72 * Math.PI / 180;
-const WALK = 2.3, TURN = 2.3, TRAIL_STEP = 0.06, RIDE_TIME = 1.4, SLAB = 0.3;
+const WALK = 2.3, TURN = 2.3, TRAIL_STEP = 0.06;
+/* Lift timings in seconds, and the shape of a lift's doorway as a fraction of
+   the wall it is set in: a frame post either side, the two door leaves
+   between them, and a lintel over the top that carries the floor indicator. */
+const DOOR_TIME = 1.1, DWELL = 4, FLOOR_TIME = 1.3, DOOR_H = .74, FRAME = .15, GAP = .5 - FRAME;
+const IND_U0 = .32, IND_U1 = .68, IND_Z0 = .79, IND_Z1 = .96;
+/* Lighting: the light falling on the floor is kept per floor at LT texels a
+   square, reaching LIGHT_REACH metres from a tube. DARK is how much halftone an
+   unlit corner gains, in sixteenths of the dither. */
+const LT = 8, LIGHT_REACH = 2.4, FLICKER_ODDS = 1 / 20, DARK = 7;
+const STEP_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // east, south, west, north: the order a switch's wall is named in
 
 const loadJSON = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; } };
 const settings = loadJSON(SETTINGS_KEY, { size: 'small', lifts: true, map: true, fog: true });
@@ -252,48 +271,119 @@ function makeFloor(cells, r) {
   }
   return g;
 }
-/* A stack of perfect mazes, one per floor, joined by lifts. Each lift is a
-   shaft between two neighbouring floors at one cell; the cells are picked well
-   apart so a floor's lifts are worth telling from one another, and the start
-   cell never holds one. No square holds two lifts, so every lift goes just one
-   way and a single key can ride any of them. up[f] and down[f] mark, per grid square of floor f,
-   where a lift leaves for the floor above or below. */
+/* A stack of perfect mazes, one per floor, joined by lift shafts. A shaft is
+   sunk into the outside wall beside a cell, so its car is an alcove off the
+   corridor and every floor stays a perfect maze: the car's square opens only
+   through its doors, and only on the floors the shaft serves. As in a real
+   building, a shaft serves a run of neighbouring floors — some the whole
+   height, some only two or three — and every pair of neighbouring floors is
+   served by at least two shafts, so there is always a choice of lift to make.
+   carSq[f] and landSq[f] mark, per grid square of floor f, the car and the
+   landing in front of its doors, by shaft id. */
 function makeMaze(cells, floors, seed) {
   const r = rng(seed * 2654435761 + floors * 97), N = cells * 2 + 1;
   const g = Array.from({ length: floors }, () => makeFloor(cells, r));
-  const up = g.map(() => new Uint8Array(N * N)), down = g.map(() => new Uint8Array(N * N));
-  const perPair = Math.max(2, Math.round(cells / 2.5));
-  for (let f = 0; f < floors - 1; f++) {
-    const chosen = [];
-    for (let tries = 0; chosen.length < perPair && tries < 400; tries++) {
-      const cx = Math.floor(r() * cells), cy = Math.floor(r() * cells);
-      if (cx === 0 && cy === 0) continue;
-      const spread = tries < 250 ? Math.max(2, cells / 2.2) : 1;
-      if (chosen.some(([x, y]) => Math.abs(x - cx) + Math.abs(y - cy) < spread)) continue;
-      // a lift arriving here from below already fills this square, and a square holds one lift
-      if (down[f][(cy * 2 + 1) * N + cx * 2 + 1]) continue;
-      chosen.push([cx, cy]);
+  const shafts = [];
+  if (floors > 1) {
+    // every slot in the outside wall, with the cell it would open off
+    const slots = [];
+    for (let c = 0; c < cells; c++) {
+      const k = c * 2 + 1;
+      slots.push([k, 0, k, 1], [k, N - 1, k, N - 2], [0, k, 1, k], [N - 1, k, N - 2, k]);
     }
-    for (const [cx, cy] of chosen) { const i = (cy * 2 + 1) * N + cx * 2 + 1; up[f][i] = 1; down[f + 1][i] = 1; }
+    const count = Math.max(2, Math.round(cells / 2.5)) + floors - 2, spread = Math.max(2, cells / 1.6) * 2;
+    const chosen = [];
+    for (let tries = 0; chosen.length < count && tries < 600; tries++) {
+      const s = slots[Math.floor(r() * slots.length)];
+      if (s[2] === 1 && s[3] === 1) continue; // never beside the start
+      const need = tries < 400 ? spread : 2;
+      if (chosen.some(o => Math.abs(o[2] - s[2]) + Math.abs(o[3] - s[3]) < need)) continue;
+      chosen.push(s);
+    }
+    const span = () => { const lo = Math.floor(r() * (floors - 1)); return [lo, lo + 1 + Math.floor(r() * (floors - 1 - lo))]; };
+    let ranges;
+    for (let tries = 0; ; tries++) {
+      ranges = chosen.map(span);
+      let ok = true;
+      for (let f = 0; f < floors - 1; f++) if (ranges.filter(([lo, hi]) => lo <= f && hi > f).length < Math.min(2, chosen.length)) ok = false;
+      if (ok) break;
+      if (tries > 300) { ranges = chosen.map(() => [0, floors - 1]); break; }
+    }
+    chosen.forEach(([x, y, lx, ly], i) => {
+      const [lo, hi] = ranges[i], vertical = lx !== x;
+      for (let f = lo; f <= hi; f++) g[f][y * N + x] = 0;
+      shafts.push({ id: i + 1, x, y, sq: y * N + x, landing: ly * N + lx, lo, hi, vertical,
+        // the doors sit on this grid line, across the square starting at span
+        line: vertical ? Math.max(x, lx) : Math.max(y, ly), span: vertical ? y : x,
+        home: lo + Math.floor(r() * (hi - lo + 1)) });
+    });
   }
-  return { N, floors, g, up, down };
+  const carSq = g.map(() => new Uint8Array(N * N)), landSq = g.map(() => new Uint8Array(N * N));
+  for (const sh of shafts) for (let f = sh.lo; f <= sh.hi; f++) { carSq[f][sh.sq] = sh.id; landSq[f][sh.landing] = sh.id; }
+  const m = { N, floors, g, shafts, carSq, landSq };
+  wireLights(m, cells, r);
+  return m;
+}
+
+/* Strip lights run along the corridors, one in every passage between two
+   cells, so a straight run reads as a row of tubes a couple of metres apart.
+   Each floor is wired in a few zones, every tube on the circuit of the switch
+   nearest to it along the corridors, and each zone's switch is on a wall
+   inside it. About one tube in twenty is on its way out and flickers. */
+function wireLights(m, cells, r) {
+  const { N, floors, g, carSq, landSq } = m, step = [1, N, -1, -N];
+  const zones = Math.max(2, Math.round(cells / 2.5));
+  m.lights = []; m.lightSq = []; m.switches = []; m.switchAt = []; m.lm = [];
+  for (let f = 0; f < floors; f++) {
+    const grid = g[f], lights = [], lightSq = new Uint16Array(N * N);
+    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+      const i = y * N + x;
+      if (grid[i] || !((x ^ y) & 1)) continue; // a passage: one coordinate odd, the other even
+      lights.push({ i, x, y, horiz: !(x & 1), zone: 0, flicker: r() < FLICKER_ODDS, level: 1, timer: 0 });
+      lightSq[i] = lights.length;
+    }
+    // switches go on a wall of a cell, never by a lift, and spread out
+    const cand = [];
+    for (let y = 1; y < N; y += 2) for (let x = 1; x < N; x += 2) {
+      const i = y * N + x, walls = [0, 1, 2, 3].filter(k => grid[i + step[k]]);
+      if (!landSq[f][i] && walls.length) cand.push([x, y, walls]);
+    }
+    const seeds = [];
+    for (let tries = 0; seeds.length < zones && tries < 400; tries++) {
+      const c = cand[Math.floor(r() * cand.length)], need = tries < 300 ? cells / 1.3 * 2 : 1;
+      if (!seeds.some(s => Math.abs(s[0] - c[0]) + Math.abs(s[1] - c[1]) < need)) seeds.push(c);
+    }
+    // each square belongs to the zone whose switch is fewest steps away
+    const owner = new Int16Array(N * N).fill(-1), q = [];
+    seeds.forEach(([x, y], z) => { owner[y * N + x] = z; q.push(y * N + x); });
+    for (let h = 0; h < q.length; h++) for (const st of step) {
+      const j = q[h] + st;
+      if (grid[j] || carSq[f][j] || owner[j] >= 0) continue;
+      owner[j] = owner[q[h]]; q.push(j);
+    }
+    for (const L of lights) L.zone = Math.max(0, owner[L.i]);
+    const switches = seeds.map(([x, y, walls], zone) => ({ i: y * N + x, x, y, dir: walls[Math.floor(r() * walls.length)], zone }));
+    m.lights.push(lights); m.lightSq.push(lightSq); m.switches.push(switches);
+    m.switchAt.push(new Map(switches.map((s, k) => [s.i * 4 + s.dir, k + 1])));
+    m.lm.push(new Float32Array(N * LT * N * LT));
+  }
 }
 
 /* The shortest line a player can walk from start to beacon, across floors.
    Walls are grown by the player's half-width, which turns each floor into a
    field of rectangles; the shortest path through rectangles bends only at
    their outer corners, so on each floor the answer runs along a visibility
-   graph of those corners. A lift can be boarded anywhere in its cell, so each
-   lift offers a small lattice of boarding points, joined to the same point one
-   storey away by an edge a metre long. Edges are tested only as Dijkstra
-   reaches them, and most fail at the first wall square their centre line
-   crosses. The lattice is coarse, so a player can very occasionally beat par
-   by a hair; efficiency is capped at 100%. */
+   graph of those corners. A lift car can be stood in anywhere, so each car
+   offers a small lattice of points, each joined to the same point on every
+   other floor the shaft serves by an edge a metre long per storey. Edges are
+   tested only as Dijkstra reaches them, and most fail at the first wall square
+   their centre line crosses. The lattice is coarse, so a player can very
+   occasionally beat par by a hair; efficiency is capped at 100%. */
 function shortestLine(m, start, goal, goalFloor) {
-  const { N, g, floors, up } = m, E = 1e-4;
+  const { N, g, floors, shafts } = m, E = 1e-4;
   const wall = (f, x, y) => x < 0 || y < 0 || x >= N || y >= N || g[f][y * N + x] === 1;
-  const pts = [], floorOf = [], partner = [];
-  const add = (f, p) => { pts.push(p); floorOf.push(f); partner.push(-1); return pts.length - 1; };
+  const pts = [], floorOf = [], links = [];
+  const add = (f, p) => { pts.push(p); floorOf.push(f); links.push([]); return pts.length - 1; };
   add(0, start); add(goalFloor, goal);
   for (let f = 0; f < floors; f++) {
     for (let py = 0; py <= N; py++) for (let px = 0; px <= N; px++) {
@@ -304,11 +394,11 @@ function shortestLine(m, start, goal, goalFloor) {
     }
   }
   const lattice = [R + E, .5, 1 - R - E];
-  for (let f = 0; f < floors - 1; f++) for (let i = 0; i < N * N; i++) if (up[f][i]) {
-    const cx = i % N, cy = (i / N) | 0;
-    for (const u of lattice) for (const v of lattice) {
-      const a = add(f, [cx + u, cy + v]), b = add(f + 1, [cx + u, cy + v]);
-      partner[a] = b; partner[b] = a;
+  for (const sh of shafts) for (const u of lattice) for (const v of lattice) {
+    const ids = [];
+    for (let f = sh.lo; f <= sh.hi; f++) ids.push(add(f, [sh.x + u, sh.y + v]));
+    for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
+      links[ids[a]].push([ids[b], b - a]); links[ids[b]].push([ids[a], b - a]);
     }
   }
   const clear = (f, a, b) => {
@@ -336,8 +426,7 @@ function shortestLine(m, start, goal, goalFloor) {
     let u = -1; for (let i = 0; i < n; i++) if (!done[i] && d[i] < Infinity && (u < 0 || d[i] < d[u])) u = i;
     if (u < 0 || u === 1) break;
     done[u] = 1;
-    const p = partner[u];
-    if (p >= 0 && !done[p] && d[u] + 1 < d[p]) { d[p] = d[u] + 1; prev[p] = u; }
+    for (const [p, w] of links[u]) if (!done[p] && d[u] + w < d[p]) { d[p] = d[u] + w; prev[p] = u; }
     for (const v of byFloor[floorOf[u]]) {
       if (done[v]) continue;
       const w = Math.hypot(pts[v][0] - pts[u][0], pts[v][1] - pts[u][1]);
@@ -351,13 +440,13 @@ function shortestLine(m, start, goal, goalFloor) {
 // ---- game state ----------------------------------------------------------------
 let maze, seed, startPt, goalPt, goalFloor, par, solution, player, trail, lineLen, rides, state, elapsed, showSolution;
 let segGrid; // per floor: trail segments bucketed by grid square, for drawing the ribbon on the floor
-let ride = null; // a lift journey under way: { from, to, t }
+let zoneOn; // per floor, per lighting zone: whether its switch is on
 const keys = new Set();
 
 function newMaze(nextSeed) {
   seed = nextSeed ?? (1 + Math.floor(Math.random() * 99999));
   maze = makeMaze(SIZES[settings.size].cells, floorCount(), seed);
-  const { N, floors, g, up, down } = maze;
+  const { N, floors, g, carSq } = maze;
   /* the beacon goes on the top floor, in the square furthest from the start
      counting lift rides, so every floor tends to be worth visiting */
   const dist = new Int32Array(floors * N * N).fill(-1), q = [N + 1];
@@ -365,12 +454,15 @@ function newMaze(nextSeed) {
   for (let h = 0; h < q.length; h++) {
     const c = q[h], f = (c / (N * N)) | 0, i = c % (N * N);
     const next = [i + 1, i - 1, i + N, i - N].filter(j => !g[f][j]).map(j => f * N * N + j);
-    if (up[f][i]) next.push(c + N * N);
-    if (down[f][i]) next.push(c - N * N);
+    const sh = maze.shafts[carSq[f][i] - 1];
+    if (sh) for (let o = sh.lo; o <= sh.hi; o++) if (o !== f) next.push(o * N * N + i);
     for (const n of next) if (dist[n] < 0) { dist[n] = dist[c] + 1; q.push(n); }
   }
   let goalC = -1;
-  for (let i = 0; i < N * N; i++) { const c = (floors - 1) * N * N + i; if (dist[c] > (goalC < 0 ? -1 : dist[goalC])) goalC = c; }
+  for (let i = 0; i < N * N; i++) {
+    const c = (floors - 1) * N * N + i;
+    if (!carSq[floors - 1][i] && dist[c] > (goalC < 0 ? -1 : dist[goalC])) goalC = c;
+  }
   goalFloor = floors - 1;
   const gi = goalC % (N * N);
   startPt = [1.5, 1.5]; goalPt = [gi % N + .5, ((gi / N) | 0) + .5];
@@ -383,15 +475,21 @@ function restart() {
   const { N, g } = maze;
   const first = [[1, 0], [0, 1], [-1, 0], [0, -1]].find(([dx, dy]) => !g[0][(1 + dy) * N + 1 + dx]) || [1, 0];
   player = { x: startPt[0], y: startPt[1], a: Math.atan2(first[1], first[0]), f: 0 };
-  trail = [[player.x, player.y, 0]]; lineLen = 0; rides = 0; elapsed = 0; state = 'ready'; showSolution = false; ride = null;
+  trail = [[player.x, player.y, 0]]; lineLen = 0; rides = 0; elapsed = 0; state = 'ready'; showSolution = false;
   segGrid = Array.from({ length: maze.floors }, () => new Map());
+  // every lift waits at its own floor with the doors shut; every light is on
+  for (const sh of maze.shafts) Object.assign(sh, { at: sh.home, pos: sh.home, doors: 0, phase: 'idle', hold: 0, target: null, called: false, rider: false });
+  zoneOn = maze.switches.map(list => list.map(() => true));
+  for (const list of maze.lights) for (const L of list) { L.level = 1; L.timer = Math.random() * 3; }
+  for (let f = 0; f < maze.floors; f++) buildLight(f);
   card.hidden = false; closeDialog(); keys.clear();
   appRoot.querySelectorAll('.maze-card-lifts').forEach(el => { el.hidden = maze.floors < 2; });
   $('.maze-card-floors').textContent = ['', 'one', 'two', 'three', 'four', 'five'][maze.floors];
   tagEl.textContent = `${SIZES[settings.size].label.toUpperCase()}${maze.floors > 1 ? ' ×' + maze.floors : ''} · No. ${seed}`;
   parEl.textContent = par.toFixed(1);
-  sizeMap(); updateHud(); updateLiftPrompt(); invalidate();
+  sizeMap(); updateHud(); updatePrompt(); invalidate();
 }
+const begin = () => { if (state === 'ready') { state = 'walking'; card.hidden = true; } };
 
 function isWall(f, x, y) {
   const { N, g } = maze;
@@ -400,6 +498,21 @@ function isWall(f, x, y) {
 function boxHits(x, y) {
   for (let gy = Math.floor(y - R); gy <= Math.floor(y + R - 1e-9); gy++)
     for (let gx = Math.floor(x - R); gx <= Math.floor(x + R - 1e-9); gx++) if (isWall(player.f, gx, gy)) return true;
+  return doorBlocks(x, y);
+}
+/* Lift doors are not squares but a line between two, so they get their own
+   test: a box crossing the door line is stopped unless it fits through the gap
+   the doors have opened. */
+function crossesDoor(sh, x, y) {
+  const a = sh.vertical ? x : y, b = sh.vertical ? y : x;
+  return a - R < sh.line && a + R > sh.line && b + R > sh.span && b - R < sh.span + 1;
+}
+function doorBlocks(x, y) {
+  for (const sh of maze.shafts) {
+    if (player.f < sh.lo || player.f > sh.hi || !crossesDoor(sh, x, y)) continue;
+    const b = sh.vertical ? y : x, gap = gapOf(sh);
+    if (b - R < sh.span + .5 - gap || b + R > sh.span + .5 + gap) return true;
+  }
   return false;
 }
 /* Move one axis at a time and, when blocked, settle flush against the wall
@@ -447,102 +560,325 @@ function updateHud() {
 }
 
 // ---- lifts -----------------------------------------------------------------
+/* Each shaft runs the way a building's lift does. Calling it from a landing
+   sends the car there; it arrives, the doors slide open and wait, then close
+   again unless someone is standing in them. Inside, a floor button shuts the
+   doors and sends the car off, the indicator over the doors counting the
+   floors, and whoever is in the car arrives with it. phase is one of idle
+   (doors shut), opening, open, closing and moving; pos is the car's height in
+   floors, at the floor its doors are on. */
 const cellIndex = () => Math.floor(player.y) * maze.N + Math.floor(player.x);
-const liftHere = () => ({ up: !!maze.up[player.f][cellIndex()], down: !!maze.down[player.f][cellIndex()] });
-let liftShown = '';
-function updateLiftPrompt() {
-  const { up, down } = ride ? { up: false, down: false } : liftHere();
-  const key = up ? 'up' : down ? 'down' : '';
-  if (key === liftShown) return;
-  liftShown = key;
-  liftEl.hidden = !key;
-  liftEl.querySelector('.maze-lift-arrow').textContent = up ? '▲' : '▼';
-  liftEl.querySelector('[data-lift]').setAttribute('aria-label', up ? 'Ride the lift up' : 'Ride the lift down');
+const gapOf = sh => sh.at === player.f && sh.phase !== 'moving' ? sh.doors * GAP : 0;
+const shownFloor = sh => Math.round(sh.pos) + 1;
+const heading = sh => sh.phase === 'moving' ? Math.sign(sh.target - sh.pos) : 0;
+/* A lift can be used from inside its car, from the landing in front of it, or
+   from anywhere its doors are straight ahead and within reach — the centre
+   column of the last frame says what is straight ahead. */
+const REACH = 1.7;
+function ahead() {
+  const mid = W >> 1;
+  if (!DOOR || !W) return { door: 0, sw: 0 };
+  return { door: DOOR[mid] && D[mid] < REACH ? DOOR[mid] : LD[mid] < REACH ? LS[mid] : 0, sw: D[mid] < REACH ? SW[mid] : 0 };
+}
+function currentLift() {
+  const i = cellIndex(), id = maze.carSq[player.f][i] || maze.landSq[player.f][i] || ahead().door;
+  return id ? { sh: maze.shafts[id - 1], inside: !!maze.carSq[player.f][i] } : null;
+}
+function pressFloor(sh, to) {
+  if (sh.phase === 'moving' || to < sh.lo || to > sh.hi) return;
+  begin();
+  if (to === sh.at) {
+    if (sh.phase === 'idle' || sh.phase === 'closing') sh.phase = 'opening';
+    else if (sh.phase === 'open') sh.hold = DWELL;
+    return;
+  }
+  sh.target = to;
+  if (sh.phase === 'idle') depart(sh);
+  else if (sh.phase === 'open') sh.hold = Math.min(sh.hold, .6);
+  else if (sh.phase === 'opening') sh.phase = 'closing';
+}
+function callLift(sh) {
+  if (sh.phase === 'moving') return;
+  if (sh.at !== player.f) sh.called = true;
+  pressFloor(sh, player.f);
+}
+function depart(sh) {
+  sh.phase = 'moving';
+  if (player.f === sh.at && cellIndex() === sh.sq) {
+    sh.rider = true;
+    if (state === 'walking') addTrailPoint(true);
+  }
+}
+function arrive(sh) {
+  const from = sh.at;
+  sh.pos = sh.at = sh.target; sh.target = null; sh.called = false; sh.phase = 'opening';
+  if (sh.rider) {
+    sh.rider = false; player.f = sh.at;
+    if (state === 'walking') { lineLen += Math.abs(sh.at - from); rides++; trail.push([player.x, player.y, player.f]); }
+    drawMap();
+  }
+}
+function stepLifts(dt) {
+  let busy = false;
+  for (const sh of maze.shafts) {
+    if (sh.phase === 'opening') {
+      sh.doors = Math.min(1, sh.doors + dt / DOOR_TIME);
+      if (sh.doors === 1) { sh.phase = 'open'; sh.hold = DWELL; }
+    } else if (sh.phase === 'open') {
+      if ((sh.hold -= dt) <= 0) sh.phase = 'closing';
+    } else if (sh.phase === 'closing') {
+      // the doors bounce back off anyone standing in them
+      if (sh.at === player.f && crossesDoor(sh, player.x, player.y)) sh.phase = 'opening';
+      else if ((sh.doors = Math.max(0, sh.doors - dt / DOOR_TIME)) === 0) {
+        if (sh.target != null && sh.target !== sh.at) depart(sh); else sh.phase = 'idle';
+      }
+    } else if (sh.phase === 'moving') {
+      const dir = Math.sign(sh.target - sh.pos);
+      sh.pos += dir * dt / FLOOR_TIME;
+      if ((sh.pos - sh.target) * dir >= 0) arrive(sh);
+    }
+    if (sh.phase !== 'idle' && sh.phase !== 'open') busy = true;
+  }
+  return busy;
+}
+
+// ---- lights ----------------------------------------------------------------
+function buildLight(f) {
+  const { N, g, carSq } = maze, grid = g[f], NT = N * LT, map = maze.lm[f], on = zoneOn[f];
+  const stamp = new Int32Array(N * N).fill(-1);
+  map.fill(0);
+  maze.lights[f].forEach((L, k) => {
+    if (!on[L.zone]) return;
+    const hx = L.horiz ? .36 : 0, hy = L.horiz ? 0 : .36, cx = L.x + .5, cy = L.y + .5;
+    // the squares within two steps of the tube along the floor, so light does not pass through walls
+    const q = [L.i], depth = [0]; stamp[L.i] = k;
+    for (let h = 0; h < q.length; h++) if (depth[h] < 2) for (const st of [1, N, -1, -N]) {
+      const j = q[h] + st;
+      if (grid[j] || carSq[f][j] || stamp[j] === k) continue;
+      stamp[j] = k; q.push(j); depth.push(depth[h] + 1);
+    }
+    for (const i of q) {
+      const sx = i % N, sy = (i / N) | 0;
+      for (let ty = 0; ty < LT; ty++) for (let tx = 0; tx < LT; tx++) {
+        const dx = Math.max(0, Math.abs(sx + (tx + .5) / LT - cx) - hx), dy = Math.max(0, Math.abs(sy + (ty + .5) / LT - cy) - hy);
+        const fall = 1 - Math.hypot(dx, dy) / LIGHT_REACH;
+        if (fall > 0) map[(sy * LT + ty) * NT + sx * LT + tx] += L.level * fall * fall;
+      }
+    }
+  });
+  // every lift car has its own panel in the ceiling, and it is always on
+  for (const sh of maze.shafts) if (sh.lo <= f && f <= sh.hi)
+    for (let ty = 0; ty < LT; ty++) for (let tx = 0; tx < LT; tx++) map[(sh.y * LT + ty) * NT + sh.x * LT + tx] = 1.2;
+}
+/* A failing tube stays lit, but every so often it stutters: a dip of a few
+   hundredths of a second, sometimes twice running. */
+function stepFlicker(dt) {
+  let changed = false;
+  for (const L of maze.lights[player.f]) {
+    if (!L.flicker || !zoneOn[player.f][L.zone] || (L.timer -= dt) > 0) continue;
+    if (L.level < 1) { L.level = 1; L.timer = Math.random() < .35 ? .05 + Math.random() * .1 : .7 + Math.random() * 4; }
+    else { L.level = .72 + Math.random() * .12; L.timer = .03 + Math.random() * .08; }
+    changed = true;
+  }
+  if (changed) { buildLight(player.f); invalidate(); }
+}
+function facingSwitch() {
+  const i = cellIndex(), list = maze.switches[player.f], sw = list.find(s => s.i === i);
+  if (sw) {
+    const off = player.a - sw.dir * Math.PI / 2;
+    if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 1.1) return sw;
+  }
+  return list[ahead().sw - 1] || null;
+}
+function flick(sw) {
+  zoneOn[player.f][sw.zone] = !zoneOn[player.f][sw.zone];
+  buildLight(player.f); invalidate(); promptKey = null;
+}
+
+// ---- prompts ---------------------------------------------------------------
+/* One box below the view says what can be used from where the player stands:
+   the call button outside a lift, the floor panel inside one, or a light
+   switch on the wall ahead. It is rebuilt only when what it shows changes. */
+let promptKey = '';
+function updatePrompt() {
+  const lift = currentLift(), sw = !lift && facingSwitch();
+  let key = '', html = '';
+  if (lift) {
+    const { sh, inside } = lift, dir = heading(sh), ind = `<span class="ind">${dir > 0 ? '▲' : dir < 0 ? '▼' : '&nbsp;'}${shownFloor(sh)}</span>`;
+    key = `${inside ? 'car' : 'hall'}:${sh.id}:${shownFloor(sh)}:${dir}:${sh.target}:${sh.called}:${sh.phase === 'open' || sh.phase === 'opening'}`;
+    if (inside) {
+      const floors = []; for (let f = sh.lo; f <= sh.hi; f++) floors.push(f);
+      html = `<span>LIFT</span>${ind}<span class="keys">${floors.map(f =>
+        `<button data-floor="${f}" class="${f === sh.target ? 'on' : ''}${f === sh.at && sh.phase !== 'moving' ? ' here' : ''}" aria-label="Floor ${f + 1}">${f + 1}</button>`).join('')}</span>
+        <button data-open aria-label="Open the doors" title="Open the doors">◀▶</button>`;
+    } else {
+      const open = sh.at === player.f && (sh.phase === 'open' || sh.phase === 'opening');
+      html = `<span>LIFT</span>${ind}<span class="note">floors ${sh.lo + 1}–${sh.hi + 1}</span>${open
+        ? '<span class="note">doors open</span>'
+        : `<button data-call class="${sh.called ? 'on' : ''}" aria-label="Call the lift">Call · Space</button>`}`;
+    }
+  } else if (sw) {
+    const on = zoneOn[player.f][sw.zone];
+    key = `sw:${sw.i}:${on}`;
+    html = `<span>LIGHTS</span><span class="note">${on ? 'on' : 'off'}</span><button data-switch aria-label="Turn the lights ${on ? 'off' : 'on'}">Flick · E</button>`;
+  }
+  if (key === promptKey) return;
+  promptKey = key;
+  promptEl.hidden = !key;
+  promptEl.innerHTML = html;
 }
 let flashTimer = 0;
 function flash(text) {
   flashEl.textContent = text; flashEl.hidden = false;
   clearTimeout(flashTimer); flashTimer = setTimeout(() => { flashEl.hidden = true; }, 1400);
 }
-function useLift() {
-  if (ride || modal.classList.contains('open')) return;
-  const here = liftHere();
-  if (!here.up && !here.down) { if (maze.floors > 1) flash('Find a lift to change floors'); return; }
-  const dir = here.up ? 1 : -1;
-  if (state === 'ready') { state = 'walking'; card.hidden = true; }
-  if (state === 'walking') addTrailPoint(true);
-  keys.delete('w'); keys.delete('s'); keys.delete('arrowup'); keys.delete('arrowdown');
-  ride = { from: player.f, to: player.f + dir, t: 0 };
-  updateLiftPrompt(); invalidate();
+/* Space and E both use whatever is at hand: a lift's call button, its door
+   button from inside, or the light switch ahead. */
+function use() {
+  if (modal.classList.contains('open')) return;
+  const lift = currentLift();
+  if (lift) { if (lift.inside) pressFloor(lift.sh, lift.sh.at); else callLift(lift.sh); invalidate(); return; }
+  const sw = facingSwitch();
+  if (sw) { flick(sw); return; }
+  flash(maze.floors > 1 ? 'Find a lift or a light switch' : 'Find a light switch');
 }
-function endRide() {
-  player.f = ride.to; ride = null;
-  if (state === 'walking') { lineLen += 1; rides++; trail.push([player.x, player.y, player.f]); }
-  updateLiftPrompt(); sizeMap(); invalidate();
+function chooseFloor(n) {
+  const lift = currentLift();
+  if (!lift?.inside) return;
+  const { sh } = lift;
+  if (n < sh.lo || n > sh.hi) { flash(`This lift serves floors ${sh.lo + 1}–${sh.hi + 1}`); return; }
+  pressFloor(sh, n); invalidate();
 }
 
 // ---- colours ---------------------------------------------------------------
 /* Read from the theme on every change rather than once, so a palette picked
    while the maze is open repaints it. Any CSS colour the theme uses is turned
-   into bytes by letting a 1px canvas parse it. */
+   into bytes by letting a 1px canvas parse it. The light's tint is the paper
+   pushed a little toward the highlight, in a few steps the halftone dithers
+   between. */
 let C = {};
 const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 function rgb(css) {
   probe.clearRect(0, 0, 1, 1); probe.fillStyle = '#000'; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1);
   const [r, g, b] = probe.getImageData(0, 0, 1, 1).data; return (255 << 24) | (b << 16) | (g << 8) | r;
 }
+const mix = (a, b, t) => {
+  let out = 255 << 24;
+  for (let sh = 0; sh < 24; sh += 8) out |= Math.round(((a >>> sh) & 255) * (1 - t) + ((b >>> sh) & 255) * t) << sh;
+  return out;
+};
 function readPalette() {
   const host = appRoot === document ? document.documentElement : appRoot.host;
   const cs = getComputedStyle(host), v = n => cs.getPropertyValue(n).trim();
   C = { paper: rgb(v('--paper') || '#fff'), line: rgb(v('--strong-text') || '#000'), leaf: rgb(v('--leaf') || '#0fc'),
         leafCss: v('--leaf') || '#0fc', lineCss: v('--strong-text') || '#000', paperCss: v('--paper') || '#fff',
         shadowCss: v('--shadow') || '#000', inkCss: v('--ink') || '#000' };
+  C.tint = [0, .03, .06, .09].map(t => mix(C.paper, C.leaf, t));
+  C.tube = mix(C.paper, C.leaf, .3); C.tubeDim = mix(C.paper, C.leaf, .16);
   invalidate(); drawMap();
 }
 
 // ---- renderer --------------------------------------------------------------
-/* Every pixel is traced rather than drawn as a strip, so the view can hold two
-   floors at once. While a lift moves, the camera rises or sinks through a
-   shaft cut in the slab between storeys, and the slab's cut faces — the shadow
-   grid again — slide past the view; a pixel looking up or down the shaft sees
-   the other floor. Out of a lift, the same tracer simply has one floor to look
-   at. Each floor is ray-cast once per column for its walls, then each pixel
-   follows its own slope until it meets a wall, a floor, a ceiling or the side
-   of the shaft. */
+/* Every pixel is traced rather than drawn as a strip. Each column is ray-cast
+   once for its wall, then each pixel follows its own slope until it meets a
+   wall, a floor or a ceiling. Lift doors are lines between squares rather than
+   squares, so the column cast stops at a door's leaves or frame but carries on
+   through whatever gap they have opened, remembering where it crossed so the
+   lintel and its indicator can still be drawn over the gap. Light is looked up
+   at the point each pixel lands on: it tints the paper toward the highlight
+   colour near a tube and lays more halftone on wherever the lights are off. */
 const BAYER = new Uint8Array([0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]);
+/* a 3×5 pixel font for the indicator's digits, one octal digit a row, and the
+   5×5 triangles it shows beside them while the car is moving, one number a row */
+const GLYPHS = [0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717];
+const ARROWS = { 1: [4, 14, 21, 4, 4], [-1]: [4, 4, 21, 14, 4] };
 const vctx = view.getContext('2d');
 let img, px32, W = 0, H = 0, dirty = true;
-let D, FACE, SIDE, CORNER; // per band, per column
+let D, FACE, SIDE, CORNER, WALLU, LIGHTW, SW, DOOR, DOORU, DOORIN, LD, LU, LS; // per column
 function invalidate() { dirty = true; }
 function sizeView() {
   const w = Math.max(1, Math.round(view.clientWidth)), h = Math.max(1, Math.round(view.clientHeight));
   if (w === W && h === H) return;
   W = view.width = w; H = view.height = h;
   img = vctx.createImageData(W, H); px32 = new Uint32Array(img.data.buffer);
-  D = [new Float32Array(W), new Float32Array(W)]; FACE = [new Float64Array(W), new Float64Array(W)];
-  SIDE = [new Uint8Array(W), new Uint8Array(W)];
-  CORNER = [new Uint8Array(W), new Uint8Array(W)];
+  D = new Float32Array(W); FACE = new Float64Array(W); SIDE = new Uint8Array(W); CORNER = new Uint8Array(W);
+  WALLU = new Float32Array(W); LIGHTW = new Float32Array(W); SW = new Uint16Array(W);
+  DOOR = new Uint8Array(W); DOORU = new Float32Array(W); DOORIN = new Uint8Array(W);
+  LD = new Float32Array(W); LU = new Float32Array(W); LS = new Uint8Array(W);
   sizeMap(); invalidate();
 }
-const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+function lightAt(f, wx, wy) {
+  const NT = maze.N * LT, tx = Math.floor(wx * LT), ty = Math.floor(wy * LT);
+  return tx < 0 || ty < 0 || tx >= NT || ty >= NT ? 0 : maze.lm[f][ty * NT + tx];
+}
+const darkOf = b => Math.max(0, 1 - b * 3) * DARK;
+const tintOf = (b, bay) => C.tint[Math.min(3, (Math.min(1, b) * 3 + bay / 16) | 0)];
 
-function castColumns(f, band, dirX, dirY, plX, plY) {
-  const { N, g } = maze, grid = g[f], dist = D[band], face = FACE[band], sides = SIDE[band], corner = CORNER[band];
+function castColumns(dirX, dirY, plX, plY) {
+  const { N, g, carSq, shafts } = maze, fl = player.f, grid = g[fl], cars = carSq[fl], switchAt = maze.switchAt[fl];
   for (let x = 0; x < W; x++) {
     const camX = 2 * (x + .5) / W - 1, rx = dirX + plX * camX, ry = dirY + plY * camX;
-    let mx = Math.floor(player.x), my = Math.floor(player.y);
+    let mx = Math.floor(player.x), my = Math.floor(player.y), pi = my * N + mx;
     const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry), sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
     let sdx = (rx < 0 ? player.x - mx : mx + 1 - player.x) * ddx, sdy = (ry < 0 ? player.y - my : my + 1 - player.y) * ddy, side = 0;
+    // which way along a wall reads left to right on screen, so the indicator is never mirrored
+    const flipX = plY < 0, flipY = plX < 0;
+    DOOR[x] = 0; SW[x] = 0; LD[x] = Infinity;
     for (let guard = 0; guard < 400; guard++) {
       if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
-      if (mx < 0 || my < 0 || mx >= N || my >= N || grid[my * N + mx]) break;
+      if (mx < 0 || my < 0 || mx >= N || my >= N) break;
+      const ni = my * N + mx;
+      const car = cars[ni] || (cars[pi] && shafts[cars[pi] - 1].landing === ni ? cars[pi] : 0);
+      if (car) {
+        const t = side ? sdy - ddy : sdx - ddx;
+        let u = side ? player.x + t * rx - mx : player.y + t * ry - my;
+        if (side ? flipY : flipX) u = 1 - u;
+        const off = Math.abs(u - .5);
+        if (off >= GAP || off >= gapOf(shafts[car - 1])) { DOOR[x] = car; DOORU[x] = u; DOORIN[x] = cars[pi] ? 1 : 0; break; }
+        if (LD[x] === Infinity) { LD[x] = t; LU[x] = u; LS[x] = car; }
+      }
+      if (grid[ni]) { SW[x] = switchAt.get(pi * 4 + (side ? (sy > 0 ? 1 : 3) : (sx > 0 ? 0 : 2))) || 0; break; }
+      pi = ni;
     }
-    dist[x] = Math.max(1e-4, side === 0 ? sdx - ddx : sdy - ddy);
-    face[x] = side ? 1e5 + my + (sy < 0 ? 1 : 0) : mx + (sx < 0 ? 1 : 0); sides[x] = side;
+    const t = D[x] = Math.max(1e-4, side === 0 ? sdx - ddx : sdy - ddy);
+    FACE[x] = side ? 1e5 + my + (sy < 0 ? 1 : 0) : mx + (sx < 0 ? 1 : 0); SIDE[x] = side;
+    const along = side ? player.x + t * rx : player.y + t * ry;
+    WALLU[x] = along - Math.floor(along);
+    // the light on a wall is the light on the floor just in front of it
+    LIGHTW[x] = lightAt(fl, player.x + (t - .03) * rx, player.y + (t - .03) * ry);
   }
   // a hairline wherever the face plane changes between neighbouring columns: the wall corners
-  corner.fill(0);
-  for (let x = 1; x < W; x++) if (face[x] !== face[x - 1]) corner[dist[x] < dist[x - 1] ? x : x - 1] = 1;
+  CORNER.fill(0);
+  for (let x = 1; x < W; x++) if (FACE[x] !== FACE[x - 1]) CORNER[D[x] < D[x - 1] ? x : x - 1] = 1;
+}
+
+/* the lintel over a lift's doors, with the floor indicator set in it */
+function lintelPixel(sh, u, z, px, lit) {
+  if (Math.abs(z - DOOR_H) * px < 1) return C.line;
+  if (u <= IND_U0 || u >= IND_U1 || z <= IND_Z0 || z >= IND_Z1) return lit;
+  // eleven columns: a margin, the arrow, a gap, the digit, a margin
+  const col = Math.floor((u - IND_U0) / (IND_U1 - IND_U0) * 11), row = Math.floor((IND_Z1 - z) / (IND_Z1 - IND_Z0) * 7);
+  if (row < 1 || row > 5) return C.line;
+  if (col >= 1 && col <= 5) { const arrow = ARROWS[heading(sh)]; return arrow && (arrow[row - 1] >> (5 - col)) & 1 ? C.leaf : C.line; }
+  if (col < 7 || col > 9) return C.line;
+  return (GLYPHS[shownFloor(sh) % 10] >> ((5 - row) * 3 + 9 - col)) & 1 ? C.leaf : C.line;
+}
+/* a lift's doorway seen square on: the frame posts, the call button on the
+   landing side, and the two leaves parted by however far the doors are open */
+function doorPixel(sh, u, z, px, inside, lit, bay, tWall) {
+  if (z > DOOR_H) return lintelPixel(sh, u, z, px, lit);
+  if (Math.abs(z - DOOR_H) * px < 1) return C.line;
+  if (u < FRAME || u > 1 - FRAME) {
+    if (Math.min(Math.abs(u - FRAME), Math.abs(u - 1 + FRAME)) * px < 1) return C.line;
+    if (!inside) {
+      const bu = Math.abs(u - FRAME / 2), bz = Math.abs(z - .45);
+      if (bu < .04 && bz < .05) return (.04 - bu) * px < 1 || (.05 - bz) * px < 1 ? C.line : bu < .018 && bz < .022 ? (sh.called ? C.leaf : C.line) : C.paper;
+    }
+    return lit;
+  }
+  const off = Math.abs(u - .5), gap = gapOf(sh);
+  if (Math.abs(off - gap) * px < 1) return C.line; // the leaves' meeting edges
+  return bay < Math.max(tWall, 3) ? C.line : lit; // brushed steel: a shade darker than the wall
 }
 
 function render() {
@@ -550,62 +886,50 @@ function render() {
   const half = H / 2, f = (W / 2) / Math.tan(FOV / 2);
   const dirX = Math.cos(player.a), dirY = Math.sin(player.a);
   const pl = Math.tan(FOV / 2), plX = -dirY * pl, plY = dirX * pl;
-  const { paper, line, leaf } = C, fog = settings.fog, N = maze.N;
-  /* the bands in view: one floor, or the two a lift is moving between. The
-     lower band fills heights 0 to 1, the slab between floors SLAB more, and
-     the upper band the metre above that. */
-  let bands, h, region;
-  if (ride) {
-    const lo = Math.min(ride.from, ride.to), p = ease(Math.min(1, ride.t / RIDE_TIME));
-    const z0 = ride.from === lo ? .5 : 1.5 + SLAB, z1 = ride.to === lo ? .5 : 1.5 + SLAB;
-    bands = [lo, lo + 1]; h = z0 + (z1 - z0) * p;
-    region = h < 1 ? 0 : h < 1 + SLAB ? 2 : 1;
-  } else { bands = [player.f]; h = .5; region = 0; }
-  bands.forEach((fl, b) => castColumns(fl, b, dirX, dirY, plX, plY));
-  const two = bands.length === 2;
-  const shaftX = Math.floor(player.x), shaftY = Math.floor(player.y);
+  const { paper, line, leaf } = C, fog = settings.fog, N = maze.N, fl = player.f, h = .5;
+  const cars = maze.carSq[fl], lightSq = maze.lightSq[fl], lights = maze.lights[fl], switches = maze.switches[fl], on = zoneOn[fl];
+  castColumns(dirX, dirY, plX, plY);
   const tr = trail, gx = goalPt[0], gy = goalPt[1];
 
   for (let x = 0; x < W; x++) {
     const camX = 2 * (x + .5) / W - 1, rx = dirX + plX * camX, ry = dirY + plY * camX;
-    // how far this column's ray runs before it leaves the lift shaft's square
-    const ex = rx > 0 ? (shaftX + 1 - player.x) / rx : rx < 0 ? (shaftX - player.x) / rx : Infinity;
-    const ey = ry > 0 ? (shaftY + 1 - player.y) / ry : ry < 0 ? (shaftY - player.y) / ry : Infinity;
-    const tExit = Math.min(ex, ey);
+    const d = D[x], side = SIDE[x], px = f / d, door = DOOR[x], sw = SW[x], ld = LD[x], lw = LIGHTW[x];
+    // walls dither into the distance and into the dark; faces one way carry a faint dot even up close,
+    // so two walls meeting at a corner never read as one
+    const tWall = Math.max(fog ? Math.min(1, Math.max(0, (d - 1) / 7)) * (side ? 16 : 13) : 0, side ? 2 : 0) + darkOf(lw);
     for (let y = 0; y < H; y++) {
-      const s = (half - (y + .5)) / f; // height gained per unit of distance along the floor
-      let r = region, c = paper;
-      for (let pass = 0; pass < 4; pass++) {
-        if (r === 2) {
-          // inside the slab: through to the next band, or into the side of the shaft
-          const tp = s > 0 ? (1 + SLAB - h) / s : s < 0 ? (1 - h) / s : Infinity;
-          if (tp < tExit) { r = s > 0 ? 1 : 0; continue; }
-          const z = h + s * tExit, px = f / tExit;
-          c = Math.abs(z - 1) * px < 1.2 || Math.abs(z - 1 - SLAB) * px < 1.2 || ((x + y) & 1) ? line : paper;
-          break;
-        }
-        const b = r, base = b === 0 ? 0 : 1 + SLAB, d = D[b][x], fl = bands[b];
-        const tp = s < 0 ? (base - h) / s : s > 0 ? (base + 1 - h) / s : Infinity;
-        if (tp >= d) {
-          // a wall: outlined top and bottom, a hairline at every corner, dithered into the
-          // distance; faces one way carry a faint dot even up close, so two walls meeting
-          // at a corner never read as one
-          const zw = h + s * d, px = f / d, side = SIDE[b][x];
-          const t = Math.max(fog ? Math.min(1, Math.max(0, (d - 1) / 7)) * (side ? 16 : 13) : 0, side ? 2 : 0);
-          c = CORNER[b][x] || Math.abs(zw - base) * px < 1 || Math.abs(zw - base - 1) * px < 1 || BAYER[(y & 3) * 4 + (x & 3)] < t ? line : paper;
-          break;
-        }
-        const wx = player.x + tp * rx, wy = player.y + tp * ry;
-        if (two && ((s > 0 && b === 0) || (s < 0 && b === 1)) && tp < tExit) { r = 2; continue; }
-        const cx = Math.floor(wx), cy = Math.floor(wy), u = wx - cx, v = wy - cy, ci = cy * N + cx;
-        const edge = Math.min(u, v, 1 - u, 1 - v);
-        if (s < 0) {
-          // floor: the shadow grid, the beacon's target, lift pads, the trail
-          c = ((x + y) & 1) ? line : paper;
-          if (fl === goalFloor) { const er = Math.max(Math.abs(wx - gx), Math.abs(wy - gy)); if (er < .45) c = (Math.floor(er * 11) & 1) ? paper : line; }
-          if (maze.up[fl][ci] || maze.down[fl][ci]) {
-            c = edge < .1 ? (edge > .04 ? line : c) : (maze.down[fl][ci] && ((Math.floor((u + v) * 7) & 1) === 0) ? line : paper);
+      const s = (half - (y + .5)) / f, bay = BAYER[(y & 3) * 4 + (x & 3)]; // s: height gained per unit along the floor
+      const tp = s < 0 ? -h / s : s > 0 ? (1 - h) / s : Infinity;
+      let c;
+      if (ld < d && ld < tp && h + s * ld > DOOR_H) {
+        // the lintel over a gap the doors have opened
+        c = lintelPixel(maze.shafts[LS[x] - 1], LU[x], h + s * ld, f / ld, bay < tWall ? line : tintOf(lw, bay));
+      } else if (tp >= d) {
+        const z = h + s * d, lit = bay < tWall ? line : tintOf(lw, bay);
+        if (door) c = doorPixel(maze.shafts[door - 1], DOORU[x], z, px, DOORIN[x], lit, bay, tWall);
+        else {
+          c = CORNER[x] || Math.abs(z) * px < 1 || Math.abs(z - 1) * px < 1 ? line : lit;
+          if (sw) {
+            // a light switch: a plate, and a rocker pressed in at the bottom when it is on
+            const du = Math.abs(WALLU[x] - .5), dz = z - .5;
+            if (du < .07 && Math.abs(dz) < .09) {
+              const isOn = on[switches[sw - 1].zone];
+              c = (.07 - du) * px < 1 || (.09 - Math.abs(dz)) * px < 1 ? line
+                : du < .03 && Math.abs(dz) < .05 ? ((.03 - du) * px < 1 || (.05 - Math.abs(dz)) * px < 1 || (isOn ? dz < 0 : dz > 0) ? line : paper)
+                : du < .012 && dz > .06 && dz < .075 && isOn ? leaf : paper;
+            }
           }
+        }
+      } else {
+        const wx = player.x + tp * rx, wy = player.y + tp * ry;
+        const cx = Math.floor(wx), cy = Math.floor(wy), u = wx - cx, v = wy - cy, ci = cy * N + cx;
+        const edge = Math.min(u, v, 1 - u, 1 - v), b = lightAt(fl, wx, wy);
+        const lit = bay < darkOf(b) ? line : tintOf(b, bay);
+        if (s < 0) {
+          // floor: the shadow grid, the beacon's target, the lift car's bordered floor, the trail
+          c = ((x + y) & 1) ? line : lit;
+          if (fl === goalFloor) { const er = Math.max(Math.abs(wx - gx), Math.abs(wy - gy)); if (er < .45) c = (Math.floor(er * 11) & 1) ? lit : line; }
+          if (cars[ci]) c = edge < .1 ? (edge > .04 ? line : c) : lit;
           const list = segGrid[fl].get(cy * 4096 + cx);
           if (list) {
             const w = Math.max(.045, tp * 1.3 / f);
@@ -619,16 +943,23 @@ function render() {
             }
           }
         } else {
-          // ceiling: plain paper, with a hatched hatch wherever a lift goes up through it
-          c = paper;
-          if (maze.up[fl][ci]) c = edge < .1 ? (edge > .04 ? line : paper) : ((Math.floor((u - v) * 7) & 1) === 0 ? line : paper);
+          // ceiling: plain paper, a strip light down the middle of every passage, a lit panel in a lift car
+          c = lit;
+          const li = lightSq[ci];
+          if (li) {
+            const L = lights[li - 1], da = Math.abs((L.horiz ? u : v) - .5), db = Math.abs((L.horiz ? v : u) - .5);
+            if (da < .4 && db < .08) {
+              const pxc = f / tp;
+              c = (.4 - da) * pxc < 1 || (.08 - db) * pxc < 1 ? line
+                : !on[L.zone] ? (bay < 6 ? line : paper) : L.level < 1 ? C.tubeDim : C.tube;
+            }
+          } else if (cars[ci] && edge > .16) c = (edge - .16) * f / tp < 1 ? line : C.tube;
         }
-        break;
       }
       px32[y * W + x] = c;
     }
   }
-  if (!ride && player.f === goalFloor) drawBeacon(dirX, dirY, plX, plY, f, half);
+  if (player.f === goalFloor) drawBeacon(dirX, dirY, plX, plY, f, half);
   vctx.putImageData(img, 0, 0);
 }
 
@@ -639,7 +970,7 @@ function drawBeacon(dirX, dirY, plX, plY, f, half) {
   const tx = inv * (dirY * wx - dirX * wy), ty = inv * (-plY * wx + plX * wy);
   if (ty < .7) return; // standing on it: the finish has fired, and up close it would fill the view
   const cx = W / 2 * (1 + tx / ty), cy = half;
-  const hw = f * .16 / ty, hh = f * .24 / ty, zbuf = D[0];
+  const hw = f * .16 / ty, hh = f * .24 / ty, zbuf = D;
   const { line, leaf } = C;
   for (let x = Math.max(0, Math.floor(cx - hw)); x <= Math.min(W - 1, Math.ceil(cx + hw)); x++) {
     if (zbuf[x] < ty) continue;
@@ -668,7 +999,7 @@ function sizeMap() {
 }
 function drawMap() {
   if (!maze || !C.paperCss) return;
-  const { N } = maze, k = mk, S = N * k, fl = ride ? (ease(Math.min(1, ride.t / RIDE_TIME)) < .5 ? ride.from : ride.to) : player.f;
+  const { N } = maze, k = mk, S = N * k, fl = player.f;
   const g = maze.g[fl];
   floorEl.textContent = maze.floors > 1 ? `FLOOR ${fl + 1}/${maze.floors}` : '';
   floorEl.hidden = maze.floors < 2;
@@ -680,11 +1011,10 @@ function drawMap() {
       if ((px + py) & 1) mctx.fillRect(px, py, 1, 1);
   mctx.globalAlpha = 1; mctx.fillStyle = C.lineCss;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y * N + x]) mctx.fillRect(x * k, y * k, k, k);
-  // lifts: a triangle up, a triangle down, or both
-  for (let i = 0; i < N * N; i++) {
-    const upHere = maze.up[fl][i], downHere = maze.down[fl][i];
-    if (!upHere && !downHere) continue;
-    const x0 = (i % N) * k, y0 = ((i / N) | 0) * k, m = k / 2, r = Math.max(2, k * .36);
+  // lifts: a car in the outside wall, marked with the ways it can go from here
+  for (const sh of maze.shafts) {
+    if (fl < sh.lo || fl > sh.hi) continue;
+    const x0 = sh.x * k, y0 = sh.y * k, m = k / 2, r = Math.max(2, k * .36), upHere = sh.hi > fl, downHere = sh.lo < fl;
     mctx.strokeStyle = C.lineCss; mctx.lineWidth = 1; mctx.strokeRect(x0 + .5, y0 + .5, k - 1, k - 1);
     mctx.fillStyle = C.lineCss; mctx.beginPath();
     if (upHere) { mctx.moveTo(x0 + m, y0 + m - r); mctx.lineTo(x0 + m + r * .8, y0 + m - (downHere ? 0 : -r * .6)); mctx.lineTo(x0 + m - r * .8, y0 + m - (downHere ? 0 : -r * .6)); mctx.closePath(); }
@@ -720,7 +1050,7 @@ function frame(t) {
   const dt = Math.min(.05, lastT ? (t - lastT) / 1000 : 0); lastT = t;
   sizeView();
   if (!modal.classList.contains('open')) step(dt);
-  if (dirty) { render(); dirty = false; if (++mapTick % 2 === 0 || state === 'done' || ride) drawMap(); updateHud(); updateLiftPrompt(); }
+  if (dirty) { render(); dirty = false; if (++mapTick % 2 === 0 || state === 'done') drawMap(); updateHud(); updatePrompt(); }
   requestAnimationFrame(frame);
 }
 function step(dt) {
@@ -732,23 +1062,21 @@ function step(dt) {
   if (drag?.touch) { turn += drag.jx; fwd += drag.jy; }
   const speed = keys.has('shift') ? WALK * .45 : WALK;
   if (turn) { player.a += turn * TURN * dt; invalidate(); }
-  if (ride) {
-    // look round while the lift moves; the walls go past, the floors swap over
-    ride.t += dt; invalidate();
-    if (ride.t >= RIDE_TIME) endRide();
-  } else if (fwd) {
+  if (stepLifts(dt)) invalidate();
+  stepFlicker(dt);
+  if (fwd) {
     const vx = Math.cos(player.a) * fwd * speed * dt, vy = Math.sin(player.a) * fwd * speed * dt;
     const ox = player.x, oy = player.y;
     moveBy(vx, vy);
     if (player.x !== ox || player.y !== oy) {
-      if (state === 'ready') { state = 'walking'; card.hidden = true; }
+      begin();
       if (state === 'walking') addTrailPoint(false);
       invalidate();
     }
   }
   if (state === 'walking') {
     elapsed += dt; timeEl.textContent = elapsed.toFixed(1);
-    if (!ride && player.f === goalFloor && Math.hypot(player.x - goalPt[0], player.y - goalPt[1]) < FINISH_R) finish();
+    if (player.f === goalFloor && Math.hypot(player.x - goalPt[0], player.y - goalPt[1]) < FINISH_R) finish();
   }
 }
 
@@ -786,7 +1114,8 @@ keyTarget.addEventListener('keydown', event => {
   if (modal.classList.contains('open')) { if (k === 'escape') closeDialog(); return; }
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (GAME_KEYS.has(k)) { keys.add(k); event.preventDefault(); }
-  else if (k === ' ') { if (!event.repeat) useLift(); event.preventDefault(); }
+  else if (k === ' ' || k === 'e') { if (!event.repeat) use(); event.preventDefault(); }
+  else if (/^[1-9]$/.test(k)) { chooseFloor(+k - 1); event.preventDefault(); }
   else if (k === 'n' || k === 'f2') { newMaze(); event.preventDefault(); }
   else if (k === 'r') { restart(); event.preventDefault(); }
   else if (k === 'm') toggle('map');
@@ -794,7 +1123,16 @@ keyTarget.addEventListener('keydown', event => {
 });
 keyTarget.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
-liftEl.addEventListener('click', event => { if (event.target.closest('[data-lift]')) { useLift(); view.focus({ preventScroll: true }); } });
+promptEl.addEventListener('click', event => {
+  const b = event.target.closest('button');
+  if (!b) return;
+  const lift = currentLift();
+  if (b.dataset.floor != null) chooseFloor(+b.dataset.floor);
+  else if (b.hasAttribute('data-open') && lift?.inside) pressFloor(lift.sh, lift.sh.at);
+  else if (b.hasAttribute('data-call') && lift) callLift(lift.sh);
+  else if (b.hasAttribute('data-switch')) { const sw = facingSwitch(); if (sw) flick(sw); }
+  invalidate(); view.focus({ preventScroll: true });
+});
 
 /* A mouse drag looks round directly. A finger is a joystick instead — how far
    it has moved from where it landed sets the turn and the walk — since a phone
@@ -860,7 +1198,8 @@ function bestDialog() {
 function helpDialog() {
   openDialog('How to Play', `<p>Walk from the start to the <b>beacon</b>. A line in the highlight colour follows you everywhere you go, and its length is your score: the shortest line wins, not the fastest time.</p>
     <p>Hug the inside of every bend, cut corners as close as the walls allow, and don't wander into dead ends.</p>
-    <p><b>Floors.</b> Small mazes have two floors, medium three and large five (turn off Game &rarr; Floors &amp; Lifts for a flat maze). The beacon is always on the top floor. Lifts are the bordered pads on the floor: stand on one and press <b>Space</b> (or the button that appears) to ride it. Each lift goes one way — a hatched ceiling means up, a hatched pad means down, and the map marks them ▲ and ▼. Each ride adds a metre to your line. The map only shows the floor you are on, so you will have to remember the rest.</p>
+    <p><b>Floors.</b> Small mazes have two floors, medium three and large five (turn off Game &rarr; Floors &amp; Lifts for a flat maze). The beacon is always on the top floor. Lifts are set into the outside walls. Stand in front of the doors and press <b>Space</b> (or the Call button) to call the car; the number over the doors shows where it is. Walk in when the doors open, then pick a floor with the number keys or the panel. The doors close, the indicator counts the floors, and they open on the floor you chose. Each lift serves only some floors, and the map marks which way it can go from where you are with ▲ and ▼. Every storey you ride adds a metre to your line. The map only shows the floor you are on, so you will have to remember the rest.</p>
+    <p><b>Lights.</b> Strip lights run down the corridors, and each floor is wired in a few zones. Face a light switch and press <b>E</b> to turn its zone off or on. One tube in twenty or so is on its way out.</p>
     <p><b>Keys:</b> W/S or &uarr;/&darr; walk, A/D or &larr;/&rarr; turn, Shift walks slowly for careful corners. Drag the view to look round; on a touch screen, drag from where your finger lands to walk and turn. R tries again, N starts a new maze, M hides the map.</p>
     <div class="maze-dialog-actions"><button class="btn primary" data-ok>Got it</button></div>`, body => body.querySelector('[data-ok]').addEventListener('click', closeDialog));
 }
