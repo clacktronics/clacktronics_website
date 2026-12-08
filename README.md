@@ -156,6 +156,11 @@ items open or raise a separate one.
 Windows fit small screens while remembering their requested size for larger
 ones. Open, close, minimise, restore, and maximise use retro transitions that
 are disabled by `prefers-reduced-motion` and on unsupported browsers.
+Closing dissolves the window a pixel at a time through a CSS mask of noise.
+The mask's frames are made once, while the desktop is idle after boot, and
+kept decoded, so a close only swaps between images the browser already
+holds. Encoding a frame per step was too slow on large windows, and Firefox
+dropped the window entirely whenever a fresh frame had not decoded in time.
 
 ### Blog posts
 
