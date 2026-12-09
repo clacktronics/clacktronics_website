@@ -26,6 +26,7 @@
     { "type": "submenu", "label": "Maths & Programming", "icon": "terminal", "items": [
       { "type": "app", "page": "graphing-calculator.html", "label": "Graphing Calculator", "title": "Graphing Calculator", "icon": "analytics", "width": 960, "height": 660, "minHeight": 470, "multi": true },
       { "type": "app", "page": "python.html", "label": "Python", "title": "Python", "icon": "terminal", "width": 900, "height": 700, "minWidth": 860, "minHeight": 460, "multi": true },
+      { "type": "app", "page": "python.html?learn", "label": "Learn Python", "title": "Python", "icon": "article", "width": 900, "height": 700, "minWidth": 860, "minHeight": 460, "multi": true },
       { "type": "app", "page": "processing.html", "label": "Processing", "title": "Processing", "icon": "play", "width": 1000, "height": 720, "minHeight": 410, "multi": true }
     ] },
     { "type": "submenu", "label": "Electronics", "icon": "circuit-board", "items": [

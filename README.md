@@ -698,8 +698,12 @@ OpenSCAD, Markdown windows, and desktop actions.
 - `applications/theme.html` — theme editor with isolated preview, local CSS
   access, and GitHub commit to `assets/themes/` and `content/site.json`.
 - `applications/python.html` — Pyodide and CodeMirror IDE with editor, worker
-  execution, REPL, variables, stoppable runs, and local files. Pyodide is
-  vendored; `micropip` packages are downloaded at runtime.
+  execution, REPL, variables, stoppable runs, keyboard `input()`, and local
+  files. Pyodide is vendored; `micropip` packages are downloaded at runtime.
+  Its **Learn** menu opens a 30-lesson beginners' course beside the editor
+  (see "Learn Python" below). Startup accepts `?lesson=<id>` to open one
+  lesson and `?learn` to carry on where the learner left off; the
+  Applications menu's "Learn Python" entry is the latter.
 - `applications/openscad.html` — OpenSCAD WebAssembly editor and worker-based
   three.js preview with local SCAD/STL access and GitHub publish. Startup accepts
   `?src=`, `?code=`, and `&render=1`.
@@ -714,6 +718,80 @@ Generate committed PNG wallpapers with `scripts/build_background_tiles.py`
 (requires Pillow). Generate the trimmed DeepDream weights in
 `vendor/inception5h/` with `scripts/build_inception5h_weights.py` (requires
 NumPy).
+
+### Learn Python
+
+The Python IDE's Learn menu turns it into a course: a lesson pane on the left,
+the editor, shell and Variables pane beside it, and a **Check** button (F6)
+that runs the learner's program and marks it. Opening the lessons inside the
+desktop asks the window to grow to fit the extra pane; a window that cannot
+grow wide enough drops the Variables pane rather than squeezing the text.
+
+Everything lives in `content/applications/python/`:
+
+- `worker.js` — the interpreter, in a module worker, and the checking helpers.
+- `input-sw.js` — the service worker that lets `input()` wait for the keyboard.
+- `learn.js` — the lesson pane, progress and checking.
+- `lessons/lessons.json` — the course: parts, and lessons in order, each an
+  `id` (the file name without `.md`) and a title for the contents page.
+- `lessons/<id>.md` — one lesson each.
+
+**Writing a lesson** needs no JavaScript. It is markdown in the site's own
+dialect (rendered by `assets/js/markdown.js`), and a few fenced blocks with a
+second word on the fence carry the exercise; they are lifted out before the
+prose is rendered:
+
+| Fence | Meaning |
+| --- | --- |
+| ` ```python starter ` | put in the editor when the lesson first opens |
+| ` ```python solution ` | the worked answer behind Learn → Show the solution |
+| ` ```python check ` | Python run after the learner's program; an `assert`'s message is the feedback |
+| ` ```text output ` | what the program must print, compared line by line (trailing spaces ignored) |
+| ` ```text input ` | lines typed into `input()` during a check, one per line |
+| ` ```hint ` | one hint; several are revealed one at a time, in order |
+
+Everything after a `## Your turn` heading is drawn as the task. Every other
+` ```python ` block gets a **Try it** button that loads the example and runs it;
+the learner's own code is kept, and "↩ My code" brings it back. Frontmatter
+`success:` sets the line shown when the check passes.
+
+A check runs in a copy of the program's globals, so it can read the learner's
+variables and call their functions, and it has these helpers:
+
+- `OUTPUT`, `LINES`, `SOURCE` — what was printed, the same split into lines,
+  and the program's text.
+- `uses('For', 'While')`, `calls('print')`, `defines('area')`,
+  `how_many('If')` — questions about the program's syntax tree, named as in
+  Python's `ast` module (`FloorDiv`, `JoinedStr`, `Break`, …), for asking
+  for "a loop" rather than only the answer.
+- `run_with('Ada', 36)` — run the whole program again from fresh with those
+  answers typed and return what it printed, so every branch of an `if` can be
+  tried. Running out of answers raises `EOFError` instead of waiting.
+- `capture(fn, *args)` — what one of the learner's functions prints.
+- `last_line(text)` — the last non-blank line of some output.
+
+A learner's own name always wins over a helper's, so a program with a variable
+called `capture` is checked against that variable.
+
+Before committing a lesson, set the editor to its `solution` and press Check
+(it must pass), then to its `starter` (it must not). Progress, the current
+lesson and each lesson's code are kept in `localStorage` under
+`clackos.python.learn`; a desktop window also remembers its open lesson
+through `ClackOSAppState`.
+
+**How `input()` works.** Python's `input()` blocks, and the interpreter runs in
+a worker that has to sit and wait for the main thread. On a cross-origin
+isolated page it would wait on a `SharedArrayBuffer` with `Atomics.wait`
+(`worker.js` does use that route when it is available), but the site does not
+send COOP/COEP headers: they would break every third-party embed on the
+desktop. Instead the worker makes a synchronous request to a URL that does
+not exist, and `input-sw.js` holds it open until the page posts the line typed
+into the shell. The service worker is scoped to `content/applications/python/`,
+which holds no pages, so it controls nothing but the worker, answers only that
+one URL and passes every other request through. The worker is a real file
+there, rather than the blob it used to be, so that it falls inside the scope.
+The worker probes the service worker before trusting it, and in a browser that
+offers neither route, `input()` raises a plain error rather than hanging.
 
 ### Adding a whole new menu
 

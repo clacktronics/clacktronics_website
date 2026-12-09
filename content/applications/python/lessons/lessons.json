@@ -1,0 +1,52 @@
+{
+  "title": "Learn Python",
+  "intro": "A course in the basics of Python, one small step at a time. Each lesson explains one idea, shows it working, and ends with a short task. Write your answer in the editor and press **Check** (or F6) to see if it does what was asked.\n\nThe **Variables** pane on the right shows what your program has stored once it has run. Keep an eye on it: it is the quickest way to see what your code really did. Your progress and your code for each lesson are kept in this browser.",
+  "parts": [
+    { "title": "First steps", "lessons": [
+      { "id": "01-hello", "title": "Hello, ClackOS" },
+      { "id": "02-errors", "title": "Comments and errors" },
+      { "id": "03-maths", "title": "Numbers and maths" }
+    ] },
+    { "title": "Variables", "lessons": [
+      { "id": "04-variables", "title": "Variables" },
+      { "id": "05-types", "title": "Types" },
+      { "id": "06-strings", "title": "Strings" },
+      { "id": "07-input", "title": "Asking questions" }
+    ] },
+    { "title": "Decisions", "lessons": [
+      { "id": "08-booleans", "title": "True or False" },
+      { "id": "09-if", "title": "if, elif and else" },
+      { "id": "10-nesting", "title": "Decisions inside decisions" }
+    ] },
+    { "title": "Iteration", "lessons": [
+      { "id": "11-for", "title": "Counting with for" },
+      { "id": "12-accumulate", "title": "Running totals" },
+      { "id": "13-while", "title": "while loops" },
+      { "id": "14-break", "title": "break, continue and the Stop button" },
+      { "id": "15-nested", "title": "Loops inside loops" }
+    ] },
+    { "title": "Collections", "lessons": [
+      { "id": "16-lists", "title": "Lists" },
+      { "id": "17-list-patterns", "title": "Finding things in lists" },
+      { "id": "18-dicts", "title": "Dictionaries" },
+      { "id": "19-tuples-sets", "title": "Tuples and sets" }
+    ] },
+    { "title": "Functions", "lessons": [
+      { "id": "20-functions", "title": "Functions" },
+      { "id": "21-scope", "title": "Where variables live" },
+      { "id": "22-defaults", "title": "Default values" }
+    ] },
+    { "title": "Putting it together", "lessons": [
+      { "id": "23-try", "title": "When things go wrong" },
+      { "id": "24-files", "title": "Reading and writing files" },
+      { "id": "25-adventure", "title": "Project: a text adventure" },
+      { "id": "26-resistor", "title": "Project: resistor colour codes" },
+      { "id": "27-blinky", "title": "Project: blink an LED" }
+    ] },
+    { "title": "Clacktronics extras", "lessons": [
+      { "id": "28-bits", "title": "Bits and bytes" },
+      { "id": "29-midi-notes", "title": "MIDI note maths" },
+      { "id": "30-midi-bytes", "title": "Building MIDI messages" }
+    ] }
+  ]
+}
