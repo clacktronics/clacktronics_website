@@ -9,13 +9,20 @@ someone halfway through it, and lets a person read the whole run in one file.
 The clue pool is content/applications/crossword/clues.json, written by hand:
 one entry per answer, with a topic and one or more clues. An answer may have
 spaces in it ("OP AMP"); the grid holds only the letters and the app shows the
-word lengths, (2,3), as a crossword does. When an answer has several clues they
-are used in turn, so a word that comes round again reads differently.
+word lengths, (2,3), as a crossword does.
 
-Each puzzle draws its words from the ones used least, and least recently,
-interleaving the topics so no week is all Python. Nothing used in the last
-COOLDOWN weeks can appear. Thirty or so layouts are tried for each week and
-the one with the most words and crossings kept; every word crosses at least
+No clue is ever printed twice. An answer can come round again, but only with
+one of its clues that has not been used, so the pool has to hold a clue for
+every word of every week: about 9,000 for the ten years, out of a pool of
+some 9,300. Clue texts must be unique across the whole pool. When it runs short the
+build stops and says which week it reached. New clues go on the END of an
+answer's list, because a puzzle names its clue by position.
+
+Each puzzle draws first on the answers with the most clues left, interleaving
+the topics so no week is all Python. No answer used in the last COOLDOWN weeks
+can appear. ATTEMPTS layouts are tried for each week, and up to five times as
+many, drawn more widely, if none reaches MIN_WORDS; the one with the most words
+and crossings is kept; every word crosses at least
 one other, and no letters touch except where words cross.
 
 Puzzles whose week has already started are kept as they are in the existing
@@ -38,7 +45,7 @@ import json
 import random
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +61,7 @@ COOLDOWN = 8          # weeks before an answer may come round again
 MIN_WORDS = 14        # a layout with fewer is thrown away
 MAX_WORDS = 22
 ATTEMPTS = 60
-CANDIDATES = 200      # how far down the least-used list each week looks
+CANDIDATES = 200      # how far down the priority list each week looks
 
 
 def letters(answer: str) -> str:
@@ -152,45 +159,56 @@ def lay_out(order, rng):
     return grid, crossings
 
 
-def build_week(pool, usage, last_used, week, rng):
+def build_week(pool, remaining, last_used, week, rng):
     """Choose and lay out one week's puzzle."""
     by_topic = defaultdict(list)
     for entry in pool:
         a = entry['answer']
-        if week - last_used.get(a, -999) <= COOLDOWN:
+        if not remaining[a] or week - last_used.get(a, -999) <= COOLDOWN:
             continue
         by_topic[entry['topic']].append(a)
-    mean = sum(usage[e['answer']] for e in pool) / len(pool)
     best = None
     # A week that comes up short keeps trying, up to five times as long,
     # rather than settle for a thin grid.
     for attempt in range(ATTEMPTS * 5):
         if attempt >= ATTEMPTS and len(best[1].words) >= MIN_WORDS:
             break
-        # least used first, oldest first, with a little noise so attempts differ
-        queues = {t: sorted(words, key=lambda a: (usage[a], last_used.get(a, -999), rng.random()))
-                  for t, words in by_topic.items()}
+        # Answers with the most clues left go first, so the pool runs down
+        # evenly and the last years are not left with only awkward long words;
+        # among equals the one rested longest wins, with a little noise so
+        # attempts differ.
+        # Late on, when most answers are down to their last clue, that order
+        # hands every attempt much the same awkward candidates; once the
+        # ordinary attempts have failed, the retries draw from the whole
+        # eligible pool, shuffled and three times as wide.
+        retry = attempt >= ATTEMPTS
+        if retry:
+            queues = {t: rng.sample(words, len(words)) for t, words in by_topic.items()}
+        else:
+            queues = {t: sorted(words, key=lambda a: (-len(remaining[a]), last_used.get(a, -999), rng.random()))
+                      for t, words in by_topic.items()}
         topics = list(queues)
         rng.shuffle(topics)
         order = []
-        while len(order) < CANDIDATES and any(queues.values()):
+        while len(order) < CANDIDATES * (3 if retry else 1) and any(queues.values()):
             for t in topics:
                 if queues[t]:
                     order.append(queues[t].pop(0))
         grid, crossings = lay_out(order, rng)
         topics_used = len({topic_of[w[0]] for w in grid.words})
-        # Short words fit anywhere, so left to itself the search would lean on
-        # the same few; charging for each use above the average keeps the
-        # whole pool turning over.
-        overuse = sum(max(0, usage[w[0]] - mean) for w in grid.words)
-        score = len(grid.words) * 20 + crossings * 4 + topics_used * 6 - overuse * 4
+        # Spending an answer's last clues is charged for, gently, so the
+        # search prefers words that still have plenty to give.
+        scarcity = sum(1 / len(remaining[w[0]]) for w in grid.words)
+        score = len(grid.words) * 20 + crossings * 4 + topics_used * 6 - scarcity * 6
         # a full grid beats a thin one however well the thin one scores
         key = (len(grid.words) >= MIN_WORDS, score)
         if best is None or key > best[0]:
             best = (key, grid)
     grid = best[1]
     if len(grid.words) < MIN_WORDS:
-        sys.exit(f'week {week + 1}: only {len(grid.words)} words fitted; the pool needs more answers')
+        left = sum(len(v) for v in remaining.values())
+        sys.exit(f'week {week + 1}: only {len(grid.words)} words fitted, with {left} clues left unused; '
+                 'the pool needs more clues')
     return grid.words
 
 
@@ -198,13 +216,17 @@ def main():
     pool = json.loads(CLUES.read_text(encoding='utf-8'))
     global topic_of
     topic_of = {e['answer']: e['topic'] for e in pool}
-    clue_count = {e['answer']: len(e['clues']) for e in pool}
-    seen = set()
+    clue_text = {e['answer']: e['clues'] for e in pool}
+    seen, seen_clues = set(), set()
     for e in pool:
         key = letters(e['answer'])
         if not 3 <= len(key) <= SIZE or not re.fullmatch('[A-Z ]+', e['answer']) or key in seen:
             sys.exit(f'bad or repeated answer in clues.json: {e["answer"]!r}')
         seen.add(key)
+        for clue in e['clues']:
+            if clue.lower() in seen_clues:
+                sys.exit(f'the same clue appears twice in clues.json: {clue!r}')
+            seen_clues.add(clue.lower())
 
     keep = []
     if '--all' not in sys.argv and OUTPUT.exists():
@@ -213,29 +235,34 @@ def main():
         for puzzle in old.get('puzzles', []):
             if dt.date.fromisoformat(puzzle['date']) > today:
                 break
-            if not all(w[0] in topic_of for w in puzzle['words']):
+            if not all(w[0] in topic_of and w[4] < len(clue_text[w[0]]) for w in puzzle['words']):
                 break
             keep.append(puzzle)
 
-    usage, last_used, clue_turn = Counter(), {}, Counter()
+    # Every clue is printed once in the whole run and never again: an answer
+    # can come back, but each time with a clue nobody has seen.
+    remaining = {a: list(range(len(c))) for a, c in clue_text.items()}
+    last_used = {}
     for i, puzzle in enumerate(keep):
-        for answer, *_ in puzzle['words']:
-            usage[answer] += 1
+        for answer, *_, clue in puzzle['words']:
+            if clue in remaining[answer]:
+                remaining[answer].remove(clue)
             last_used[answer] = i
-            clue_turn[answer] += 1
 
     puzzles = list(keep)
     for week in range(len(keep), WEEKS):
         rng = random.Random(f'clackword-{week}')
-        words = build_week(pool, usage, last_used, week, rng)
+        words = build_week(pool, remaining, last_used, week, rng)
         entry = []
         for answer, r, c, d in sorted(words, key=lambda w: (w[1], w[2], w[3])):
-            entry.append([answer, r, c, d, clue_turn[answer] % clue_count[answer]])
-            usage[answer] += 1
+            entry.append([answer, r, c, d, remaining[answer].pop(0)])
             last_used[answer] = week
-            clue_turn[answer] += 1
         date = START + dt.timedelta(weeks=week)
         puzzles.append({'number': week + 1, 'date': date.isoformat(), 'words': entry})
+
+    used = [(w[0], w[4]) for p in puzzles for w in p['words']]
+    if len(used) != len(set(used)):
+        sys.exit('a clue was used twice; nothing written')
 
     lines = ',\n'.join('    ' + json.dumps(p, ensure_ascii=False, separators=(',', ':')) for p in puzzles)
     OUTPUT.write_text(
@@ -243,8 +270,8 @@ def main():
         encoding='utf-8')
     counts = [len(p['words']) for p in puzzles]
     print(f'{len(puzzles)} puzzles ({len(keep)} kept), {min(counts)}-{max(counts)} words each, '
-          f'{sum(counts) / len(counts):.1f} on average; '
-          f'{len(usage)} of {len(pool)} answers used, each {min(usage.values())}-{max(usage.values())} times')
+          f'{sum(counts) / len(counts):.1f} on average; {len(used)} clues used once each, '
+          f'{len(seen_clues) - len(used)} spare')
 
 
 if __name__ == '__main__':

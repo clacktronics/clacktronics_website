@@ -490,15 +490,20 @@ OpenSCAD, Markdown windows, and desktop actions.
   opens an earlier week.
 
   The clues are hand-written in `applications/crossword/clues.json`: an answer
-  (spaces allowed, shown as word lengths like `(2,3)`), a topic, and one or
-  more clues used in turn when the answer comes round again. The grids are laid
-  out ahead of time by `scripts/build_crossword_puzzles.py` into
-  `crossword/puzzles.json`: 520 weeks, ten years, each of 14 to 22 words that
-  all cross, drawn from the least-used answers with the topics interleaved and
-  nothing repeated within eight weeks. Rewording a clue needs no rebuild;
-  adding, removing or renaming an answer does. A rebuild keeps every puzzle
-  whose week has already started and lays out only the weeks still to come
-  (`--all` redoes the lot); it takes a few minutes.
+  (spaces allowed, shown as word lengths like `(2,3)`), a topic, and its clues.
+  No clue is printed twice in the ten years: an answer can come round again,
+  but only with a clue it has not used, so the pool holds a clue for every word
+  of every week (about 9,300, of which some 9,000 are used) and no clue text
+  appears twice in it. New clues go on the end of an answer's list, because a
+  puzzle names its clue by position. The grids are laid out ahead of time by
+  `scripts/build_crossword_puzzles.py` into `crossword/puzzles.json`: 520 weeks,
+  each of 14 to 22 words that all cross, drawn from the answers with the most
+  clues left, the topics interleaved and no answer repeated within eight weeks.
+  If the pool runs short the build stops, writes nothing and names the week it
+  reached. Rewording a clue needs no rebuild; adding, removing or renaming an
+  answer does. A rebuild keeps every puzzle whose week has already started and
+  lays out only the weeks still to come (`--all` redoes the lot); it takes a
+  few minutes.
 - `applications/clackmaze.html` — ClackMaze, a first-person maze drawn a
   pixel at a time in the theme palette: dither fog on the walls, the desktop's
   checked drop shadow for a floor. The score is the length of the line walked
