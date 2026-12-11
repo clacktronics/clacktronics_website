@@ -475,6 +475,30 @@ OpenSCAD, Markdown windows, and desktop actions.
   PNG export, and saved instrument settings.
 - `applications/clacksweeper.html` — Minesweeper with standard and custom
   boards, keyboard play, sound, saved times, and automatic window sizing.
+- `applications/crossword.html` — Clackword, a weekly 12×12 crossword on
+  synthesizers, electronics, Arduino, Python, art, electronic music and media
+  art, in a fixed window sized to fit itself. A new puzzle starts each Monday
+  (counted in local days from 7 December 2026); Puzzle → Previous Week goes
+  back through earlier ones, never forward. Check, Reveal and Clear each come
+  as "this" (the answer under the cursor) and "all", the three "all" buttons
+  needing a second press to confirm. Check takes wrong letters out rather than
+  marking them, and Clear keeps letters that belong to a finished crossing
+  answer. Entries are kept per puzzle in `localStorage`, tagged with the
+  puzzle's answers so a re-laid puzzle starts fresh. Typing goes to one
+  invisible text box that follows the cursor, so phones get a keyboard and the
+  mounted app never listens for keys outside its own window. `?puzzle=N`
+  opens an earlier week.
+
+  The clues are hand-written in `applications/crossword/clues.json`: an answer
+  (spaces allowed, shown as word lengths like `(2,3)`), a topic, and one or
+  more clues used in turn when the answer comes round again. The grids are laid
+  out ahead of time by `scripts/build_crossword_puzzles.py` into
+  `crossword/puzzles.json`: 520 weeks, ten years, each of 14 to 22 words that
+  all cross, drawn from the least-used answers with the topics interleaved and
+  nothing repeated within eight weeks. Rewording a clue needs no rebuild;
+  adding, removing or renaming an answer does. A rebuild keeps every puzzle
+  whose week has already started and lays out only the weeks still to come
+  (`--all` redoes the lot); it takes a few minutes.
 - `applications/clackmaze.html` — ClackMaze, a first-person maze drawn a
   pixel at a time in the theme palette: dither fog on the walls, the desktop's
   checked drop shadow for a floor. The score is the length of the line walked

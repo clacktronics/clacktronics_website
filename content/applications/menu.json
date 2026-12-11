@@ -4,6 +4,7 @@
     { "type": "submenu", "label": "Games", "icon": "target", "items": [
       { "type": "app", "page": "clacksweeper.html", "label": "Clacksweeper", "title": "Clacksweeper", "icon": "grid-3x3", "width": 320, "height": 460, "fixed": true, "multi": true, "integrated": true },
       { "type": "app", "page": "clackmaze.html", "label": "ClackMaze", "title": "ClackMaze", "icon": "grid-3x3", "width": 600, "height": 600, "minWidth": 360, "minHeight": 360, "multi": true },
+      { "type": "app", "page": "crossword.html", "label": "Clackword", "title": "Clackword", "icon": "pencil", "width": 700, "height": 560, "fixed": true, "multi": true, "integrated": true },
       { "type": "app", "page": "solitaire.html", "label": "Solitaire", "title": "Solitaire", "icon": "copy", "width": 850, "height": 720, "multi": true }
     ] },
     { "type": "submenu", "label": "Emulation", "icon": "cpu", "items": [
