@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="only light">
+<title>Clackword — ClackOS</title>
+<!-- crawler metadata — this app is a page in its own right, reachable from the
+     plain mirror and linkable on its own, so it says what it is. -->
+<meta name="robots" content="noindex,follow">
+<meta name="description" content="A weekly 12×12 crossword on synthesizers, electronics, Arduino, Python, art, electronic music and media art.">
+<link rel="canonical" href="https://clacktronics.co.uk/content/applications/crossword.html">
+<meta property="og:site_name" content="Clacktronics">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Clackword — ClackOS">
+<meta property="og:url" content="https://clacktronics.co.uk/content/applications/crossword.html">
+<meta property="og:description" content="A weekly 12×12 crossword on synthesizers, electronics, Arduino, Python, art, electronic music and media art.">
+<meta name="twitter:card" content="summary">
+<link rel="stylesheet" href="../../assets/css/fonts.css">
+<link rel="stylesheet" href="../../assets/css/app.css">
+<style>
+/* A fixed window, like the Sound Recorder: the grid is always 12x12, so the
+   layout is drawn once at its natural size and never has to reflow. */
+.cw-app { height: 100%; min-height: 0; overflow: hidden; }
+.cw-main {
+  flex: 1; min-height: 0; padding: 10px 14px 8px;
+  display: grid; grid-template-columns: auto 286px; grid-template-rows: auto auto 1fr auto;
+  column-gap: 14px; row-gap: 8px;
+}
+.cw-head { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.cw-title { font-size: 13px; font-weight: 600; color: var(--heading); }
+.cw-date { font-size: 11px; color: var(--sage); }
+/* two lines are always reserved so a long clue never shifts the grid */
+.cw-current {
+  grid-column: 1; height: 46px; padding: 5px 9px; overflow: hidden;
+  border: 1px solid var(--ink); border-radius: 5px; background: var(--paper-deep);
+  font-size: 11.5px; line-height: 1.45; color: var(--control-text);
+}
+.cw-current b { color: var(--strong-text); margin-right: 6px; }
+.cw-left { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; gap: 8px; }
+.cw-board { position: relative; align-self: flex-start; }
+.cw-grid {
+  --cell: 28px; display: grid; grid-template-columns: repeat(12, var(--cell));
+  padding: 1px; border: 1px solid var(--paper-line); border-radius: 4px;
+  background: var(--paper-deep);
+}
+.cw-grid.solved { border-color: var(--leaf); box-shadow: 0 0 0 2px var(--leaf); }
+.cw-cell { position: relative; width: var(--cell); height: var(--cell); }
+.cw-cell.light {
+  cursor: pointer; background: var(--paper);
+  /* Neighbouring outlines overlap, so every square shows one 1px line. Lines
+     and letters take the text colours, not --ink: in a dark palette --ink is
+     the dark window chrome, and would vanish against the squares. */
+  box-shadow: 0 0 0 1px var(--control-text); z-index: 1;
+}
+.cw-cell.word { background: color-mix(in srgb, var(--leaf) 22%, var(--paper)); }
+.cw-cell.here { background: color-mix(in srgb, var(--leaf) 55%, var(--paper)); }
+.cw-cell.wrong { background: color-mix(in srgb, var(--danger) 45%, var(--paper)); transition: background .6s; }
+.cw-num {
+  position: absolute; top: 1px; left: 2px; font-size: 7.5px; line-height: 1;
+  color: var(--ink-soft); pointer-events: none;
+}
+.cw-letter {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding-top: 3px; font: 600 15px/1 'IBM Plex Mono', monospace; color: var(--strong-text); pointer-events: none;
+}
+.cw-cell.revealed .cw-letter { color: var(--leaf-deep); }
+/* The keyboard goes to one invisible text box that follows the cursor, so a
+   phone opens its on-screen keyboard and the page never has to listen to keys
+   globally (which, mounted in the desktop, would mean every window's keys). */
+.cw-input {
+  position: absolute; width: 28px; height: 28px; padding: 0; margin: 0; border: 0;
+  opacity: 0; background: transparent; color: transparent; caret-color: transparent;
+  font-size: 16px; z-index: 0; pointer-events: none;
+}
+.cw-board:focus-within .cw-cell.here { box-shadow: 0 0 0 1px var(--control-text), inset 0 0 0 2px var(--strong-text); }
+.cw-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.cw-actions .btn { padding: 4px 6px; font-size: 11px; justify-content: center; white-space: nowrap; }
+.cw-actions .btn.confirm { color: var(--button-text); background: var(--ink); }
+.cw-clues {
+  grid-column: 2; grid-row: 2 / 4; min-height: 0; overflow-y: auto; padding: 2px 8px 6px 2px;
+  font-size: 11.5px; line-height: 1.4;
+}
+.cw-clues h3 {
+  margin: 0; padding: 3px 0 4px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--sage);
+}
+.cw-clues ol { list-style: none; margin: 0 0 10px; padding: 0; }
+.cw-clues li {
+  display: grid; grid-template-columns: 20px 1fr; gap: 4px; padding: 3px 5px; border-radius: 4px;
+  cursor: pointer; color: var(--control-text);
+}
+.cw-clues li:hover { background: var(--paper-deep); }
+.cw-clues li.active { background: color-mix(in srgb, var(--leaf) 30%, var(--paper)); }
+.cw-clues li.done { color: var(--disabled-text); }
+.cw-clues li b { font-weight: 600; text-align: right; }
+.cw-status { grid-column: 1 / -1; height: 1.6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 0; }
+.rm-dd .menu-key { margin-left: auto; padding-left: 18px; color: var(--sage); }
+.cw-modal {
+  position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+  padding: 18px; background: color-mix(in srgb, var(--ink) 40%, transparent);
+}
+.cw-modal.open { display: flex; }
+.cw-dialog {
+  width: min(420px, 92%); max-height: 90%; overflow: auto; border: 2px solid var(--ink);
+  border-radius: 8px; background: var(--paper); box-shadow: 7px 7px 0 color-mix(in srgb, var(--shadow) 32%, transparent);
+}
+.cw-dialog header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 11px; color: var(--menu-text); background: var(--ink);
+}
+.cw-dialog header h2 { font-size: 12px; font-weight: 600; margin: 0; }
+.cw-dialog header button { all: unset; cursor: pointer; line-height: 0; }
+.cw-dialog header .pixel-icon { width: 17px; height: 17px; }
+.cw-dialog-body { padding: 13px 15px; font-size: 12px; line-height: 1.55; color: var(--control-text); }
+.cw-dialog-body p { margin: 0 0 9px; }
+.cw-dialog-body kbd { font: 600 11px 'IBM Plex Mono', monospace; }
+</style>
+<script src="../../assets/js/app-menu.js" defer></script>
+<script src="../../assets/js/app-bar.js" defer></script>
+<script src="../../assets/js/app-home.js" defer></script>
+<script src="../../assets/js/analytics.js" defer></script>
+</head>
+<body>
+<div class="app cw-app">
+  <div class="rm-bar">
+    <div class="rm"><button>Puzzle</button><div class="rm-dd">
+      <button data-cmd="this-week"><span class="pixel-icon" data-icon="calendar" aria-hidden="true"></span>This Week's Puzzle</button>
+      <button data-cmd="previous"><span class="pixel-icon" data-icon="arrow-left" aria-hidden="true"></span>Previous Week</button>
+      <button data-cmd="next"><span class="pixel-icon" data-icon="arrow-right" aria-hidden="true"></span>Next Week</button>
+      <div class="sep"></div>
+      <button data-act="check-all"><span class="pixel-icon" data-icon="target" aria-hidden="true"></span>Check All</button>
+      <button data-act="reveal-all"><span class="pixel-icon" data-icon="eye" aria-hidden="true"></span>Reveal All</button>
+      <button data-act="clear-all"><span class="pixel-icon" data-icon="trash" aria-hidden="true"></span>Clear All</button>
+    </div></div>
+    <div class="rm"><button>Help</button><div class="rm-dd">
+      <button data-cmd="help"><span class="pixel-icon" data-icon="info-box" aria-hidden="true"></span>How to Play</button>
+      <button data-cmd="about"><span class="pixel-icon" data-icon="pencil" aria-hidden="true"></span>About Clackword</button>
+    </div></div>
+  </div>
+
+  <main class="cw-main">
+    <header class="cw-head">
+      <span class="cw-title">Clackword</span>
+      <span class="cw-date"></span>
+    </header>
+    <div class="cw-current" aria-live="polite"></div>
+    <div class="cw-left">
+      <div class="cw-board">
+        <div class="cw-grid" role="grid" aria-label="Crossword grid"></div>
+        <input class="cw-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters"
+               spellcheck="false" enterkeyhint="next" aria-label="Type a letter">
+      </div>
+      <div class="cw-actions">
+        <button class="btn ghost" data-act="check-this">Check this</button>
+        <button class="btn ghost" data-act="reveal-this">Reveal this</button>
+        <button class="btn ghost" data-act="clear-this">Clear this</button>
+        <button class="btn ghost" data-act="check-all">Check all</button>
+        <button class="btn ghost" data-act="reveal-all">Reveal all</button>
+        <button class="btn ghost" data-act="clear-all">Clear all</button>
+      </div>
+    </div>
+    <section class="cw-clues" aria-label="Clues">
+      <h3>Across</h3><ol class="cw-across"></ol>
+      <h3>Down</h3><ol class="cw-down"></ol>
+    </section>
+    <p class="app-status cw-status" aria-live="polite">Loading this week's puzzle…</p>
+  </main>
+
+  <div class="cw-modal" role="presentation">
+    <section class="cw-dialog" role="dialog" aria-modal="true" aria-labelledby="cw-dialog-title">
+      <header><h2 id="cw-dialog-title">Clackword</h2><button data-dialog-close aria-label="Close"><span class="pixel-icon" data-icon="close" aria-hidden="true"></span></button></header>
+      <div class="cw-dialog-body"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+const appRoot = window.ClackOSMountRoot || document.currentScript?.getRootNode() || document;
+/* Mounted into the desktop, this page's own address is on the host element;
+   relative URLs would otherwise resolve against the desktop's. */
+const appUrl = appRoot === document
+  ? location.href
+  : appRoot.host.dataset.sourceUrl || new URL('content/applications/crossword.html', location.href).href;
+const dataUrl = name => new URL(`crossword/${name}`, appUrl);
+
+const $ = sel => appRoot.querySelector(sel);
+const gridEl = $('.cw-grid'), inputEl = $('.cw-input'), boardEl = $('.cw-board');
+const currentEl = $('.cw-current'), statusEl = $('.cw-status'), dateEl = $('.cw-date'), titleEl = $('.cw-title');
+const acrossEl = $('.cw-across'), downEl = $('.cw-down'), cluesEl = $('.cw-clues');
+const modal = $('.cw-modal'), dialogTitle = $('#cw-dialog-title'), dialogBody = $('.cw-dialog-body');
+
+const SIZE = 12;
+const SAVE_KEY = 'clackword-progress-v1';
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const say = text => { statusEl.textContent = text; };
+
+let pool = null, run = null;          /* clues.json by answer; puzzles.json */
+let thisWeek = 0, shown = 0;          /* puzzle indices */
+let words = [], cells = [], cur = { cell: -1, dir: 'a' };
+
+/* ---- which puzzle is this week's ---- */
+/* Counted in whole local days from the first Monday, so the new puzzle turns
+   up at midnight on Monday wherever the reader is. After the last week the
+   run starts again from the top. */
+function weekIndex(today = new Date()) {
+  const [y, m, d] = run.start.split('-').map(Number);
+  const start = Date.UTC(y, m - 1, d);
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const week = Math.floor((now - start) / 864e5 / 7);
+  return Math.max(0, week) % run.puzzles.length;
+}
+const longDate = iso => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+/* ---- saved progress ---- */
+const loadSaves = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { return {}; } };
+/* A save names the answers it was made against, so a puzzle that has been laid
+   out again since is started fresh rather than filled with the wrong letters. */
+const signature = () => words.map(w => w.answer).join('|');
+function save() {
+  const saves = loadSaves();
+  saves[run.puzzles[shown].number] = {
+    sig: signature(),
+    entries: cells.map(c => c.entry || '.').join(''),
+    revealed: cells.map((c, i) => c.revealed ? i : -1).filter(i => i >= 0)
+  };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(saves)); } catch {}
+}
+
+/* ---- building a puzzle ---- */
+function openPuzzle(index) {
+  shown = index;
+  const puzzle = run.puzzles[index];
+  cells = Array.from({ length: SIZE * SIZE }, () => ({ letter: '', entry: '', num: 0, a: -1, d: -1, revealed: false }));
+  words = puzzle.words.map(([answer, row, col, dir, clueIndex]) => {
+    const entry = pool[answer];
+    const clues = entry ? entry.clues : ['(clue missing)'];
+    const letters = answer.replace(/[^A-Z]/g, '');
+    const step = dir === 'a' ? 1 : SIZE;
+    return {
+      answer, dir, letters,
+      clue: clues[clueIndex % clues.length],
+      enumeration: answer.split(' ').map(part => part.length).join(','),
+      cells: Array.from(letters, (_, i) => row * SIZE + col + i * step)
+    };
+  });
+  words.forEach((word, w) => word.cells.forEach((c, i) => {
+    cells[c].letter = word.letters[i];
+    cells[c][word.dir] = w;
+  }));
+  /* numbered in reading order, an across and a down from one square sharing it */
+  let n = 0;
+  cells.forEach((cell, i) => {
+    const starts = words.filter(w => w.cells[0] === i);
+    if (starts.length) { cell.num = ++n; starts.forEach(w => { w.num = n; }); }
+  });
+
+  const saved = loadSaves()[puzzle.number];
+  if (saved && saved.sig === signature()) {
+    [...saved.entries].forEach((ch, i) => { if (cells[i] && cells[i].letter && ch !== '.') cells[i].entry = ch; });
+    (saved.revealed || []).forEach(i => { if (cells[i]) cells[i].revealed = true; });
+  }
+
+  renderGrid();
+  renderClues();
+  titleEl.textContent = `Clackword No. ${puzzle.number}`;
+  dateEl.textContent = (index === thisWeek ? 'This week · ' : 'Week of ') + longDate(puzzle.date);
+  const first = words.find(w => w.dir === 'a') || words[0];
+  select(first.cells[0], first.dir, false);
+  refreshDone();
+  if (!checkSolved(false)) {
+    say(index === thisWeek
+      ? 'Click a square or a clue, then type. A new puzzle arrives every Monday.'
+      : `An earlier puzzle, from the week of ${longDate(puzzle.date)}.`);
+  }
+}
+
+function renderGrid() {
+  gridEl.innerHTML = '';
+  gridEl.classList.remove('solved');
+  cells.forEach((cell, i) => {
+    const el = document.createElement('div');
+    el.className = 'cw-cell';
+    el.dataset.index = i;
+    if (cell.letter) {
+      el.classList.add('light');
+      el.setAttribute('role', 'gridcell');
+      el.innerHTML = (cell.num ? `<span class="cw-num">${cell.num}</span>` : '') + '<span class="cw-letter"></span>';
+    }
+    cell.el = el;
+    gridEl.appendChild(el);
+    if (cell.letter) paint(i);
+  });
+}
+function paint(i) {
+  const cell = cells[i];
+  cell.el.querySelector('.cw-letter').textContent = cell.entry;
+  cell.el.classList.toggle('revealed', cell.revealed && cell.entry === cell.letter);
+}
+
+function renderClues() {
+  const item = (word, w) => `<li data-word="${w}"><b>${word.num}</b><span>${esc(word.clue)} (${word.enumeration})</span></li>`;
+  const list = dir => words.map((word, w) => [word, w]).filter(([word]) => word.dir === dir)
+    .sort((x, y) => x[0].num - y[0].num).map(([word, w]) => item(word, w)).join('');
+  acrossEl.innerHTML = list('a');
+  downEl.innerHTML = list('d');
+}
+
+/* ---- the cursor ---- */
+const wordAt = (i, dir) => cells[i] ? cells[i][dir] : -1;
+const currentWord = () => words[wordAt(cur.cell, cur.dir)];
+
+function select(i, dir, focus = true) {
+  if (!cells[i] || !cells[i].letter) return;
+  /* a square that only belongs to one word turns the cursor that way */
+  if (wordAt(i, dir) < 0) dir = dir === 'a' ? 'd' : 'a';
+  cur = { cell: i, dir };
+  const word = currentWord();
+  cells.forEach(c => c.el && c.el.classList.remove('word', 'here'));
+  word.cells.forEach(c => cells[c].el.classList.add('word'));
+  cells[i].el.classList.add('here');
+  currentEl.innerHTML = `<b>${word.num} ${dir === 'a' ? 'Across' : 'Down'}</b>${esc(word.clue)} (${word.enumeration})`;
+  const w = words.indexOf(word);
+  cluesEl.querySelectorAll('li').forEach(li => li.classList.toggle('active', Number(li.dataset.word) === w));
+  /* scrolled by hand: scrollIntoView would also scroll the desktop around the window */
+  const li = cluesEl.querySelector('li.active');
+  if (li) {
+    /* the first clue of a list brings its Across or Down heading with it */
+    const head = li.previousElementSibling ? li : li.parentElement.previousElementSibling;
+    const top = head.getBoundingClientRect().top - cluesEl.getBoundingClientRect().top + cluesEl.scrollTop;
+    const bottom = li.getBoundingClientRect().bottom - cluesEl.getBoundingClientRect().top + cluesEl.scrollTop;
+    if (top < cluesEl.scrollTop) cluesEl.scrollTop = top - 4;
+    else if (bottom > cluesEl.scrollTop + cluesEl.clientHeight) cluesEl.scrollTop = Math.min(top, bottom - cluesEl.clientHeight + 4);
+  }
+  inputEl.style.left = cells[i].el.offsetLeft + 'px';
+  inputEl.style.top = cells[i].el.offsetTop + 'px';
+  if (focus) inputEl.focus({ preventScroll: true });
+}
+
+function step(delta) {
+  const word = currentWord();
+  const at = word.cells.indexOf(cur.cell) + delta;
+  if (at >= 0 && at < word.cells.length) select(word.cells[at], cur.dir);
+}
+/* arrow keys walk to the next white square, jumping any gap on the way */
+function walk(dr, dc) {
+  const dir = dc ? 'a' : 'd';
+  if (cur.dir !== dir && wordAt(cur.cell, dir) >= 0) { select(cur.cell, dir); return; }
+  let r = Math.floor(cur.cell / SIZE), c = cur.cell % SIZE;
+  for (;;) {
+    r += dr; c += dc;
+    if (r < 0 || c < 0 || r >= SIZE || c >= SIZE) return;
+    if (cells[r * SIZE + c].letter) { select(r * SIZE + c, dir); return; }
+  }
+}
+/* Tab runs through the clues in the order they are listed */
+function nextWord(delta) {
+  const order = [...cluesEl.querySelectorAll('li')].map(li => Number(li.dataset.word));
+  const at = order.indexOf(words.indexOf(currentWord()));
+  const next = words[order[(at + delta + order.length) % order.length]];
+  const blank = next.cells.find(c => !cells[c].entry);
+  select(blank ?? next.cells[0], next.dir);
+}
+
+function typeLetter(ch) {
+  const cell = cells[cur.cell];
+  cell.entry = ch;
+  cell.revealed = false;
+  paint(cur.cell);
+  step(1);
+  changed();
+}
+function backspace() {
+  const cell = cells[cur.cell];
+  if (cell.entry) { cell.entry = ''; paint(cur.cell); }
+  else {
+    const word = currentWord();
+    const at = word.cells.indexOf(cur.cell);
+    if (at > 0) {
+      const prev = word.cells[at - 1];
+      cells[prev].entry = '';
+      paint(prev);
+      select(prev, cur.dir);
+    }
+  }
+  changed();
+}
+
+/* ---- check, reveal, clear ---- */
+const allCells = () => cells.map((c, i) => i).filter(i => cells[i].letter);
+const wordFull = w => w >= 0 && words[w].cells.every(c => cells[c].entry);
+
+function check(list) {
+  const wrong = list.filter(i => cells[i].entry && cells[i].entry !== cells[i].letter);
+  /* like the paper's own check, a wrong letter is taken out rather than marked */
+  wrong.forEach(i => {
+    cells[i].entry = '';
+    paint(i);
+    const el = cells[i].el;
+    el.classList.add('wrong');
+    setTimeout(() => el.classList.remove('wrong'), 700);
+  });
+  const empty = list.filter(i => !cells[i].entry).length - wrong.length;
+  say(wrong.length
+    ? `${wrong.length} wrong letter${wrong.length === 1 ? '' : 's'} taken out.`
+    : empty > 0 ? 'Everything filled in so far is right.' : 'All correct.');
+  changed(false);
+}
+function reveal(list) {
+  list.forEach(i => {
+    if (cells[i].entry !== cells[i].letter) { cells[i].entry = cells[i].letter; cells[i].revealed = true; }
+    paint(i);
+  });
+  say(list.length === allCells().length ? 'The whole grid is revealed.' : 'Answer revealed.');
+  changed(false);
+}
+function clear(list, keepCrossers) {
+  list.forEach(i => {
+    /* clearing one answer leaves the letters of a finished crossing answer */
+    const other = cur.dir === 'a' ? cells[i].d : cells[i].a;
+    if (keepCrossers && wordFull(other)) return;
+    cells[i].entry = '';
+    cells[i].revealed = false;
+    paint(i);
+  });
+  gridEl.classList.remove('solved');
+  say(keepCrossers ? 'Answer cleared.' : 'Grid cleared.');
+  changed(false);
+}
+
+/* The three that touch the whole grid ask to be pressed twice, the second
+   press within a few seconds, so one stray click cannot undo a week's work. */
+const ALL_LABEL = { 'check-all': 'Check all', 'reveal-all': 'Reveal all', 'clear-all': 'Clear all' };
+let armed = null, armTimer = 0;
+function disarm() {
+  clearTimeout(armTimer);
+  appRoot.querySelectorAll('.cw-actions .confirm').forEach(b => {
+    b.classList.remove('confirm');
+    b.textContent = ALL_LABEL[b.dataset.act];
+  });
+  armed = null;
+}
+function act(name, fromMenu) {
+  if (!words.length) return;
+  const word = currentWord();
+  if (ALL_LABEL[name] && !fromMenu && armed !== name) {
+    disarm();
+    armed = name;
+    const b = appRoot.querySelector(`.cw-actions [data-act="${name}"]`);
+    b.classList.add('confirm');
+    b.textContent = 'Confirm?';
+    armTimer = setTimeout(disarm, 3500);
+    return;
+  }
+  if (ALL_LABEL[name] && fromMenu && !confirm(`${ALL_LABEL[name]} — are you sure?`)) return;
+  disarm();
+  switch (name) {
+    case 'check-this': check(word.cells); break;
+    case 'check-all': check(allCells()); break;
+    case 'reveal-this': reveal(word.cells); break;
+    case 'reveal-all': reveal(allCells()); break;
+    case 'clear-this': clear(word.cells, true); break;
+    case 'clear-all': clear(allCells(), false); break;
+  }
+  inputEl.focus({ preventScroll: true });
+}
+
+function refreshDone() {
+  cluesEl.querySelectorAll('li').forEach(li => li.classList.toggle('done', wordFull(Number(li.dataset.word))));
+}
+function checkSolved(announce = true) {
+  const lights = allCells();
+  if (!lights.every(i => cells[i].entry)) return false;
+  if (lights.every(i => cells[i].entry === cells[i].letter)) {
+    gridEl.classList.add('solved');
+    const helped = lights.filter(i => cells[i].revealed).length;
+    say(helped
+      ? `Complete, with ${helped} letter${helped === 1 ? '' : 's'} revealed.`
+      : 'Solved without a single reveal. Well played.');
+    return true;
+  }
+  if (announce) say('Every square is filled, but something is wrong. Try Check all.');
+  return false;
+}
+function changed(announce = true) {
+  refreshDone();
+  save();
+  if (announce) checkSolved();
+  else if (allCells().every(i => cells[i].entry === cells[i].letter)) checkSolved();
+}
+
+/* ---- input ---- */
+inputEl.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const key = event.key;
+  if (/^[a-z]$/i.test(key)) { event.preventDefault(); typeLetter(key.toUpperCase()); }
+  else if (key === 'Backspace') { event.preventDefault(); backspace(); }
+  else if (key === 'Delete') { event.preventDefault(); cells[cur.cell].entry = ''; paint(cur.cell); changed(); }
+  else if (key === 'ArrowLeft') { event.preventDefault(); walk(0, -1); }
+  else if (key === 'ArrowRight') { event.preventDefault(); walk(0, 1); }
+  else if (key === 'ArrowUp') { event.preventDefault(); walk(-1, 0); }
+  else if (key === 'ArrowDown') { event.preventDefault(); walk(1, 0); }
+  else if (key === 'Tab' || key === 'Enter') { event.preventDefault(); nextWord(event.shiftKey ? -1 : 1); }
+  else if (key === ' ') { event.preventDefault(); select(cur.cell, cur.dir === 'a' ? 'd' : 'a'); }
+});
+/* phones send their letters as text input rather than as key presses */
+inputEl.addEventListener('input', () => {
+  const ch = inputEl.value.slice(-1).toUpperCase();
+  inputEl.value = '';
+  if (/^[A-Z]$/.test(ch)) typeLetter(ch);
+});
+
+gridEl.addEventListener('pointerdown', event => {
+  const el = event.target.closest('.cw-cell.light');
+  if (!el) return;
+  event.preventDefault();
+  const i = Number(el.dataset.index);
+  /* a second click on the square under the cursor turns it the other way */
+  select(i, i === cur.cell ? (cur.dir === 'a' ? 'd' : 'a') : cur.dir);
+});
+cluesEl.addEventListener('click', event => {
+  const li = event.target.closest('li[data-word]');
+  if (!li) return;
+  const word = words[Number(li.dataset.word)];
+  const blank = word.cells.find(c => !cells[c].entry);
+  select(blank ?? word.cells[0], word.dir);
+});
+appRoot.querySelector('.cw-actions').addEventListener('click', event => {
+  const b = event.target.closest('[data-act]');
+  if (b) act(b.dataset.act, false);
+});
+
+/* ---- menus and dialogs ---- */
+const rms = appRoot.querySelectorAll('.rm');
+const closeMenus = () => rms.forEach(m => m.classList.remove('open'));
+rms.forEach(menu => menu.querySelector(':scope > button').addEventListener('click', event => {
+  event.stopPropagation();
+  const open = menu.classList.contains('open');
+  closeMenus();
+  if (!open) {
+    menu.querySelector('[data-cmd="previous"]')?.toggleAttribute('disabled', !run || shown <= 0);
+    menu.querySelector('[data-cmd="next"]')?.toggleAttribute('disabled', !run || shown >= thisWeek);
+    menu.classList.add('open');
+  }
+}));
+appRoot.querySelector('.rm-bar').addEventListener('click', event => {
+  const b = event.target.closest('[data-cmd], [data-act]');
+  if (!b || b.disabled) return;
+  closeMenus();
+  if (b.dataset.act) { act(b.dataset.act, true); return; }
+  switch (b.dataset.cmd) {
+    case 'this-week': if (run) openPuzzle(thisWeek); break;
+    case 'previous': if (run && shown > 0) openPuzzle(shown - 1); break;
+    case 'next': if (run && shown < thisWeek) openPuzzle(shown + 1); break;
+    case 'help': showDialog('How to Play', HELP); break;
+    case 'about': showDialog('About Clackword', ABOUT); break;
+  }
+});
+appRoot.addEventListener('click', closeMenus);
+
+const HELP = `
+  <p>Click a square or a clue and type. The cursor moves along the answer as you go.</p>
+  <p>Click the square under the cursor again, or press <kbd>Space</kbd>, to switch between across and down.
+  The arrow keys move around the grid, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> jump to the next
+  and previous clue, and <kbd>Backspace</kbd> rubs out.</p>
+  <p><b>Check</b> takes out any wrong letters. <b>Reveal</b> fills in the answer.
+  <b>Clear</b> rubs it out, but keeps letters that belong to a finished crossing answer.
+  “This” means the answer under the cursor. The three “all” buttons need a second press to confirm.</p>
+  <p>The numbers after a clue give the length of each word in the answer. Your letters are saved in this browser
+  as you type.</p>`;
+const ABOUT = `
+  <p>A new 12×12 crossword every Monday, on synthesizers, electronics, Arduino, Python, art,
+  electronic music and media art.</p>
+  <p>Earlier puzzles are under Puzzle → Previous Week.</p>`;
+function showDialog(title, html) {
+  dialogTitle.textContent = title;
+  dialogBody.innerHTML = html;
+  modal.classList.add('open');
+}
+const closeDialog = () => { modal.classList.remove('open'); inputEl.focus({ preventScroll: true }); };
+modal.addEventListener('click', event => {
+  if (event.target === modal || event.target.closest('[data-dialog-close]')) closeDialog();
+});
+modal.addEventListener('keydown', event => { if (event.key === 'Escape') closeDialog(); });
+
+/* The window is fixed, but its size comes from the layout rather than a guess
+   in the menu: measure what the grid, buttons and status line need and ask
+   ClackOS to wrap the frame around it. The clue list takes whatever height
+   that leaves and scrolls. */
+function fitWindow() {
+  const host = appRoot === document ? null : appRoot.host;
+  const main = $('.cw-main'), bar = $('.rm-bar');
+  if (!host || !main.offsetWidth) return;
+  const style = getComputedStyle(main);
+  const px = name => parseFloat(style.getPropertyValue(name)) || 0;
+  const left = $('.cw-left');
+  const width = Math.ceil(px('padding-left') + px('padding-right') + left.offsetWidth + px('column-gap') + cluesEl.offsetWidth);
+  const height = Math.ceil(bar.offsetHeight + px('padding-top') + px('padding-bottom') + px('row-gap') * 3
+    + $('.cw-head').offsetHeight + currentEl.offsetHeight + left.offsetHeight + statusEl.offsetHeight);
+  host.dispatchEvent(new CustomEvent('clackos-resize', { bubbles: true, composed: true, detail: { width, height } }));
+}
+
+if (appRoot !== document) appRoot.host.addEventListener('clackos-disconnect', () => clearTimeout(armTimer), { once: true });
+
+/* ---- start ---- */
+Promise.all([
+  fetch(dataUrl('clues.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+  fetch(dataUrl('puzzles.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+]).then(([clues, puzzles]) => {
+  pool = Object.fromEntries(clues.map(entry => [entry.answer, entry]));
+  run = puzzles;
+  thisWeek = weekIndex();
+  /* ?puzzle=N opens an earlier week, never one still to come */
+  const asked = Number(new URL(appUrl).searchParams.get('puzzle'));
+  const index = asked >= 1 && asked - 1 <= thisWeek ? asked - 1 : thisWeek;
+  openPuzzle(index);
+  fitWindow();
+  /* the first measure can run before the webfont lands, so take it again after */
+  document.fonts?.ready.then(fitWindow).catch(() => {});
+}).catch(() => say('The puzzles could not be loaded.'));
+})();
+</script>
+</body>
+</html>

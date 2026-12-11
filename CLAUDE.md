@@ -75,7 +75,7 @@ content/
     misc/, euroclack/, archive/              sub-pages
   view/  desktop/             menus containing actions only
   applications/               APPLICATIONS menu — menu.json + one .html per app
-    video/  clackmosh/  pdf-reader/  qbasic/  kicad/  circuits/  models/  openscad/  calendar/
+    video/  clackmosh/  pdf-reader/  qbasic/  kicad/  circuits/  models/  openscad/  calendar/  crossword/
 
 plain/                        GENERATED no-desktop HTML mirror — never hand-edit
 scripts/                      Python/Node generators (excluded from deploy)
@@ -95,6 +95,7 @@ Editing any of these gets overwritten by the next script run or CI job:
 | `content/media-index.json` | `scripts/build_media_index.py` |
 | `content/applications/calendar/luma.json` | `scripts/fetch_luma_events.py` (CI, manual dispatch) |
 | `content/applications/qbasic/programs/programs.json` | `scripts/build_qbasic_programs.py` |
+| `content/applications/crossword/puzzles.json` | `scripts/build_crossword_puzzles.py` (keeps weeks already started) |
 | `assets/backgrounds/*.png` | `scripts/build_background_tiles.py` |
 | `vendor/kicanvas/kicanvas-clackos.js` | `scripts/build_kicanvas_theme.py` |
 | `vendor/graphite/branding/` | `scripts/build_graphite_branding.mjs` |
